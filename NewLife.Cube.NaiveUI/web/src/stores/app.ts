@@ -1,26 +1,29 @@
 import { defineStore } from 'pinia';
+import type { SiteConfig } from '@newlifex/cube';
+import cubeApi from '@/api';
+import { applyDarkMode, loadDarkMode, saveDarkMode } from '@/utils/theme';
 
 export const useAppStore = defineStore('app', {
   state: () => ({
-    /** 暗黑模式 */
-    darkMode: false,
-    /** 侧边栏折叠 */
     collapsed: false,
-    /** 站点名称 */
-    siteName: '魔方管理平台',
-    /** Logo URL */
-    logo: '',
+    darkMode: loadDarkMode(),
+    siteConfig: null as SiteConfig | null,
   }),
   actions: {
-    toggleDark() {
-      this.darkMode = !this.darkMode;
-    },
-    toggleCollapse() {
+    toggleCollapsed() {
       this.collapsed = !this.collapsed;
     },
-    setSiteInfo(info: { name?: string; logo?: string }) {
-      if (info.name) this.siteName = info.name;
-      if (info.logo) this.logo = info.logo;
+    toggleDarkMode() {
+      this.darkMode = !this.darkMode;
+      applyDarkMode(this.darkMode);
+      saveDarkMode(this.darkMode);
+    },
+    async fetchSiteConfig() {
+      const res = await cubeApi.site.getSite();
+      if (res.data) this.siteConfig = res.data;
+    },
+    setSiteConfig(config: SiteConfig | null) {
+      this.siteConfig = config;
     },
   },
 });

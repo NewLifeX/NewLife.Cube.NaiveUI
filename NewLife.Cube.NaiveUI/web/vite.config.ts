@@ -15,14 +15,18 @@ export default defineConfig({
     alias: {
       '@': resolve(__dirname, 'src'),
     },
+    // 保证 pinia / vue 只有一份实例，否则共享包里的 store 拿不到活动 Pinia
+    dedupe: ['vue', 'vue-router', 'pinia'],
   },
   server: {
     port: 5180,
     proxy: {
-      '/Admin': { target: 'http://localhost:5000', changeOrigin: true },
-      '/Cube': { target: 'http://localhost:5000', changeOrigin: true },
-      '/Sso': { target: 'http://localhost:5000', changeOrigin: true },
-      '/api': { target: 'http://localhost:5000', changeOrigin: true },
+      '/Admin': { target: 'http://localhost:7121', changeOrigin: true },
+      '/Cube': { target: 'http://localhost:7121', changeOrigin: true },
+      '/Ai': { target: 'http://localhost:7121', changeOrigin: true },
+      '/Sso': { target: 'http://localhost:7121', changeOrigin: true },
+      '/Auth': { target: 'http://localhost:7121', changeOrigin: true },
+      '/api': { target: 'http://localhost:7121', changeOrigin: true },
     },
   },
   build: {

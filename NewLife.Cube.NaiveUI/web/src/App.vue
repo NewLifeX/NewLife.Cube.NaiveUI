@@ -13,10 +13,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watchEffect } from 'vue';
 import { zhCN, dateZhCN, darkTheme } from 'naive-ui';
 import { useAppStore } from '@/stores/app';
+import { applyDarkMode } from '@/utils/theme';
 
 const appStore = useAppStore();
 const theme = computed(() => (appStore.darkMode ? darkTheme : null));
+
+// Naive UI 通过 ConfigProvider 切换主题；同时给根节点打标记供普通 CSS 使用
+watchEffect(() => applyDarkMode(appStore.darkMode));
 </script>

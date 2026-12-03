@@ -1,76 +1,104 @@
 <template>
-  <div class="forgot-container">
+  <div class="forgot-wrap">
     <n-card class="forgot-card" :bordered="false">
       <div class="forgot-header">
         <h2>重置密码</h2>
+        <p v-if="siteConfig?.name" class="forgot-sub">{{ siteConfig.name }}</p>
       </div>
 
-      <!-- 步骤一 -->
-      <template v-if="step === 'input'">
-        <n-form ref="step1Ref" :model="form" label-placement="left">
-          <n-form-item label="账号" path="username" :rule="{ required: true, message: '请输入手机号或邮箱', trigger: 'blur' }">
-            <n-input v-model:value="form.username" placeholder="请输入手机号或邮箱" clearable />
-          </n-form-item>
-          <n-form-item label="验证渠道">
-            <n-radio-group v-model:value="form.channel">
-              <n-radio value="Sms">短信</n-radio>
-              <n-radio value="Mail">邮箱</n-radio>
-            </n-radio-group>
-          </n-form-item>
-          <n-button type="primary" block :loading="sending" @click="onSendCode">发送验证码</n-button>
-          <div class="forgot-back mt12">
-            <n-button text type="primary" @click="router.push('/login')">返回登录</n-button>
-          </div>
-        </n-form>
-      </template>
+      <n-alert v-if="channels.length === 0" type="warning" :bordered="false">
+        站点未开启短信或邮件通道，暂不支持自助重置密码，请联系管理员
+      </n-alert>
 
-      <!-- 步骤二 -->
-      <template v-else>
-        <n-form ref="step2Ref" :model="form" label-placement="left">
-          <n-form-item label="验证码" path="code" :rule="{ required: true, message: '请输入验证码', trigger: 'blur' }">
-            <n-input-group>
-              <n-input v-model:value="form.code" placeholder="请输入验证码" clearable style="flex: 1" />
-              <n-button :disabled="countdown > 0" :loading="sending" @click="onResend">
-                {{ countdown > 0 ? `${countdown}s` : '重新发送' }}
-              </n-button>
-            </n-input-group>
-          </n-form-item>
-          <n-form-item label="新密码" path="newPassword" :rule="[{ required: true, message: '请输入新密码', trigger: 'blur' }, { min: 6, message: '密码不少于6位', trigger: 'blur' }]">
-            <n-input v-model:value="form.newPassword" type="password" show-password-on="click" placeholder="请输入新密码" />
-          </n-form-item>
-          <n-form-item label="确认密码" path="confirmPassword" :rule="{ required: true, validator: confirmPwdValidator, trigger: 'blur' }">
-            <n-input v-model:value="form.confirmPassword" type="password" show-password-on="click" placeholder="请再次输入新密码" />
-          </n-form-item>
-          <n-alert v-if="error" type="error" :title="error" class="mb12" />
+      <n-form v-else-if="step === 'input'" :model="form" label-placement="top" @submit.prevent="onSendCode">
+        <n-form-item label="手机号或邮箱">
+          <n-input v-model:value="form.username" placeholder="请输入手机号或邮箱" clearable />
+        </n-form-item>
+        <n-form-item v-if="channels.length > 1" label="验证渠道">
+          <n-radio-group v-model:value="form.channel">
+            <n-radio-button v-for="channel in channels" :key="channel" :value="channel">
+              {{ channel === 'Sms' ? '短信' : '邮箱' }}
+            </n-radio-button>
+          </n-radio-group>
+        </n-form-item>
+        <n-form-item v-if="showCaptcha" label="图形验证码">
+          <div class="captcha-row">
+            <n-input v-model:value="captchaCode" placeholder="请输入图形验证码" clearable class="captcha-input" />
+            <div class="captcha-image" title="点击刷新" @click="loadCaptcha">
+              <img v-if="captchaImageSrc" :src="captchaImageSrc" alt="验证码" />
+              <span v-else v-html="captchaSvg"></span>
+            </div>
+          </div>
+        </n-form-item>
+        <n-alert v-if="error" type="error" :bordered="false" class="forgot-alert">{{ error }}</n-alert>
+        <n-form-item>
+          <n-button type="primary" block :loading="sending" @click="onSendCode">发送验证码</n-button>
+        </n-form-item>
+        <n-form-item>
+          <n-button text type="primary" @click="router.push('/login')">返回登录</n-button>
+        </n-form-item>
+      </n-form>
+
+      <n-form v-else :model="form" label-placement="top" @submit.prevent="onConfirmReset">
+        <n-form-item label="验证码">
+          <n-input-group>
+            <n-input v-model:value="form.code" placeholder="请输入验证码" clearable />
+            <n-button :disabled="countdown > 0" :loading="sending" @click="onSendCode">
+              {{ countdown > 0 ? `${countdown}s` : '重新发送' }}
+            </n-button>
+          </n-input-group>
+        </n-form-item>
+        <n-form-item label="新密码">
+          <n-input v-model:value="form.newPassword" type="password" show-password-on="click" placeholder="请输入新密码" />
+        </n-form-item>
+        <n-form-item label="确认密码">
+          <n-input
+            v-model:value="form.confirmPassword"
+            type="password"
+            show-password-on="click"
+            placeholder="请再次输入新密码"
+          />
+        </n-form-item>
+        <n-alert v-if="error" type="error" :bordered="false" class="forgot-alert">{{ error }}</n-alert>
+        <n-form-item>
           <n-button type="primary" block :loading="submitting" @click="onConfirmReset">确认重置</n-button>
-          <div class="forgot-back mt12">
-            <n-button text @click="step = 'input'">上一步</n-button>
+        </n-form-item>
+        <n-form-item>
+          <n-space :size="12">
+            <n-button text type="primary" @click="onBack">上一步</n-button>
             <n-divider vertical />
             <n-button text type="primary" @click="router.push('/login')">返回登录</n-button>
-          </div>
-        </n-form>
-      </template>
+          </n-space>
+        </n-form-item>
+      </n-form>
     </n-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { useMessage, type FormInst } from 'naive-ui';
-import api from '@/api';
+import { useMessage } from 'naive-ui';
+import { encryptPassword } from '@newlifex/cube';
+import type { LoginConfig, SiteConfig } from '@newlifex/cube';
+import cubeApi from '@/api';
+import { validatePassword, validatePasswordConfirm } from '@/utils/password';
 
 const router = useRouter();
 const message = useMessage();
 
-const step1Ref = ref<FormInst | null>(null);
-const step2Ref = ref<FormInst | null>(null);
-
+const config = ref<LoginConfig | null>(null);
+const siteConfig = ref<SiteConfig | null>(null);
 const step = ref<'input' | 'verify'>('input');
 const sending = ref(false);
 const submitting = ref(false);
 const countdown = ref(0);
 const error = ref('');
+const captchaId = ref('');
+const captchaCode = ref('');
+const captchaSvg = ref('');
+const captchaImageSrc = ref('');
+let timer: ReturnType<typeof setInterval> | null = null;
 
 const form = reactive({
   username: '',
@@ -80,99 +108,215 @@ const form = reactive({
   confirmPassword: '',
 });
 
-let _timer: ReturnType<typeof setInterval> | null = null;
+const channels = computed(() => {
+  const login = config.value?.login;
+  const list: Array<'Sms' | 'Mail'> = [];
+  if (login?.sms) list.push('Sms');
+  if (login?.mail) list.push('Mail');
+  return list;
+});
 
-const startCountdown = (seconds = 60) => {
-  if (_timer) clearInterval(_timer);
+const showCaptcha = computed(() => config.value?.login?.sendCode === true);
+
+function startCountdown(seconds = 60) {
+  if (timer) clearInterval(timer);
   countdown.value = seconds;
-  _timer = setInterval(() => {
+  timer = setInterval(() => {
     countdown.value -= 1;
-    if (countdown.value <= 0) { clearInterval(_timer!); _timer = null; }
+    if (countdown.value <= 0 && timer) {
+      clearInterval(timer);
+      timer = null;
+    }
   }, 1000);
-};
+}
 
-const confirmPwdValidator = (_rule: unknown, value: string): boolean | Error => {
-  if (value !== form.newPassword) return new Error('两次密码不一致');
-  return true;
-};
+async function loadCaptcha() {
+  if (!showCaptcha.value) return;
+  try {
+    const res = await cubeApi.user.getCaptcha();
+    captchaId.value = res.data?.captchaId ?? '';
+    const image = String(res.data?.image ?? '');
+    if (image.startsWith('data:') || image.startsWith('/')) {
+      captchaImageSrc.value = image;
+      captchaSvg.value = '';
+    } else {
+      captchaImageSrc.value = '';
+      captchaSvg.value = image;
+    }
+    captchaCode.value = '';
+  } catch {
+    /* ignore */
+  }
+}
 
-const onSendCode = async () => {
-  try { await step1Ref.value?.validate(); } catch { return; }
+async function onSendCode() {
+  if (!form.username) {
+    message.warning('请输入手机号或邮箱');
+    return;
+  }
+  if (showCaptcha.value && !captchaCode.value) {
+    message.warning('请输入图形验证码');
+    return;
+  }
+  if (channels.value.length === 1) form.channel = channels.value[0];
   sending.value = true;
   error.value = '';
   try {
-    await api.user.sendCode({ channel: form.channel, username: form.username, action: 'reset' });
+    const res = await cubeApi.user.sendCode({
+      channel: form.channel,
+      username: form.username,
+      action: 'reset',
+      captchaId: captchaId.value || undefined,
+      captchaCode: captchaCode.value || undefined,
+    });
+    if (res.code !== 0) {
+      error.value = res.message || '发送失败，请稍后重试';
+      if (showCaptcha.value) await loadCaptcha();
+      return;
+    }
     step.value = 'verify';
     startCountdown();
     message.success('验证码已发送');
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '发送失败，请稍后重试';
-    message.error(msg);
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '发送失败，请稍后重试';
   } finally {
     sending.value = false;
   }
-};
+}
 
-const onResend = async () => {
-  if (countdown.value > 0) return;
-  sending.value = true;
-  error.value = '';
-  try {
-    await api.user.sendCode({ channel: form.channel, username: form.username, action: 'reset' });
-    startCountdown();
-    message.success('验证码已重新发送');
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '发送失败';
-    message.error(msg);
-  } finally {
-    sending.value = false;
+async function onConfirmReset() {
+  if (!form.code) {
+    error.value = '请输入验证码';
+    return;
   }
-};
+  const passwordError = validatePassword(form.newPassword, config.value?.security);
+  if (passwordError) {
+    error.value = passwordError;
+    return;
+  }
+  const confirmError = validatePasswordConfirm(form.newPassword, form.confirmPassword);
+  if (confirmError) {
+    error.value = confirmError;
+    return;
+  }
 
-const onConfirmReset = async () => {
-  try { await step2Ref.value?.validate(); } catch { return; }
   submitting.value = true;
   error.value = '';
   try {
-    await api.user.resetPassword({
+    let finalPassword = form.newPassword;
+    let finalConfirm = form.confirmPassword;
+    let challengeId: string | undefined;
+    try {
+      const challenge = (await cubeApi.user.getChallenge()).data;
+      if (challenge?.publicKey) {
+        finalPassword = await encryptPassword(form.newPassword, challenge.publicKey);
+        finalConfirm = await encryptPassword(form.confirmPassword, challenge.publicKey);
+        challengeId = challenge.challengeId;
+      }
+    } catch {
+      // 挑战接口不可用时降级明文
+    }
+
+    const res = await cubeApi.user.resetPassword({
       username: form.username,
       code: form.code,
-      newPassword: form.newPassword,
-      confirmPassword: form.confirmPassword,
+      newPassword: finalPassword,
+      confirmPassword: finalConfirm,
+      challengeId,
     });
-    message.success('密码重置成功，请重新登录');
-    router.push('/login');
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '重置失败，请重试';
-    error.value = msg;
+    if (res.code !== 0) {
+      error.value = res.message || '重置失败，请重试';
+      return;
+    }
+    message.success('密码重置成功，请使用新密码登录');
+    await router.push('/login');
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '重置失败，请重试';
   } finally {
     submitting.value = false;
   }
-};
+}
+
+function onBack() {
+  step.value = 'input';
+  error.value = '';
+  form.code = '';
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  countdown.value = 0;
+}
+
+onMounted(async () => {
+  try {
+    const [configRes, siteRes] = await Promise.all([cubeApi.user.getLoginConfig(), cubeApi.site.getSite().catch(() => null)]);
+    config.value = configRes.data;
+    siteConfig.value = siteRes?.data ?? null;
+    if (channels.value.length === 1) form.channel = channels.value[0];
+    await loadCaptcha();
+  } catch {
+    /* ignore */
+  }
+});
+
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer);
+});
 </script>
 
 <style scoped>
-.forgot-container {
+.forgot-wrap {
   display: flex;
-  align-items: center;
   justify-content: center;
+  align-items: center;
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--n-color, #fff);
 }
 .forgot-card {
   width: 440px;
-  border-radius: 8px;
+  max-width: 94vw;
+  padding: 8px;
 }
-.forgot-header h2 {
-  font-size: 22px;
-  font-weight: 700;
+.forgot-header {
+  text-align: center;
   margin-bottom: 16px;
 }
-.forgot-back {
+.forgot-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.forgot-sub {
+  margin: 0;
+  color: var(--n-text-color-3);
+  font-size: 13px;
+}
+.forgot-alert {
+  margin-bottom: 12px;
+}
+.captcha-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  width: 100%;
 }
-.mt12 { margin-top: 12px; }
-.mb12 { margin-bottom: 12px; }
+.captcha-input {
+  flex: 1;
+}
+.captcha-image {
+  width: 108px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--n-border-color);
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.captcha-image img,
+.captcha-image svg {
+  width: 100%;
+  height: 100%;
+}
 </style>

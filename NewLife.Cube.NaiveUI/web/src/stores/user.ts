@@ -1,57 +1,9 @@
-import { defineStore } from 'pinia';
-import type { UserInfo, MenuItem } from '@newlifex/cube';
-import { getMenuPermission } from '@newlifex/cube';
-import api from '@/api';
+/**
+ * 用户认证 Store — 基于 @newlifex/cube/pinia 统一适配器
+ *
+ * 菜单、权限与用户信息的状态机统一由共享包维护，各皮肤只注入 API 实例。
+ */
+import { createPiniaAuthStore } from '@newlifex/cube/pinia';
+import cubeApi from '@/api';
 
-export const useUserStore = defineStore('user', {
-  state: () => ({
-    userInfo: null as UserInfo | null,
-    /** 权限码列表 */
-    permissions: [] as string[],
-    /** 菜单树 */
-    menus: [] as MenuItem[],
-  }),
-  getters: {
-    isLoggedIn: (state) => !!api.tokenManager.getToken(),
-    displayName: (state) => state.userInfo?.displayName ?? state.userInfo?.name ?? '',
-    avatar: (state) => state.userInfo?.avatar ?? '',
-  },
-  actions: {
-    /** 登录 */
-    async login(username: string, password: string) {
-      const res = await api.user.login({ username, password });
-      if (res.data?.accessToken) {
-        api.tokenManager.setToken(res.data.accessToken);
-      }
-      return res;
-    },
-    /** 登出 */
-    async logout() {
-      try { await api.user.logout(); } catch { /* ignore */ }
-      api.tokenManager.clearToken();
-      this.userInfo = null;
-      this.permissions = [];
-      this.menus = [];
-    },
-    /** 获取用户信息 */
-    async fetchUserInfo() {
-      const res = await api.user.info();
-      this.userInfo = res.data;
-      // 解析权限字符串
-      if (res.data?.permission) {
-        this.permissions = res.data.permission.split(',').filter(Boolean);
-      }
-      return res.data;
-    },
-    /** 获取菜单树 */
-    async fetchMenus() {
-      const res = await api.menu.getMenuTree();
-      this.menus = res.data ?? [];
-      return this.menus;
-    },
-    /** 获取指定路径的菜单权限 */
-    getMenuPermission(path: string): Record<string, string> {
-      return getMenuPermission(this.menus, path);
-    },
-  },
-});
+export const useUserStore = createPiniaAuthStore(cubeApi, 'user');

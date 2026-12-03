@@ -207,7 +207,13 @@ const layoutTip = ref('');
 let timer: ReturnType<typeof setInterval> | null = null;
 let polling = false;
 
-const view = computed(() => (raw.value ? buildWorkbenchView(raw.value) : null));
+const view = computed(() => {
+  if (!raw.value) return null;
+  // 后端把已隐藏的卡片放在 hiddenWidgets，合并后才能在工作台里恢复
+  const hidden = (raw.value as WorkbenchData & { hiddenWidgets?: WorkbenchData['widgets'] }).hiddenWidgets ?? [];
+  const data: WorkbenchData = { ...raw.value, widgets: [...(raw.value.widgets ?? []), ...hidden] };
+  return buildWorkbenchView(data);
+});
 const latestMonitor = computed(() => monitorPoints.value[monitorPoints.value.length - 1] ?? null);
 const chart = computed(() => buildMonitorChart(monitorPoints.value, 320, 120));
 
@@ -232,7 +238,8 @@ async function load(): Promise<void> {
       raw.value = result.data;
       if (!layoutEditing.value) {
         layout.value = await layoutLoader.load();
-        applyLayout(buildWorkbenchView(result.data).widgets);
+        // 使用合并 hiddenWidgets 后的视图，保证隐藏卡片可在编辑模式下恢复
+        applyLayout(view.value?.widgets ?? []);
       }
     } else error.value = result.error || '工作台加载失败';
   } catch (ex) {
