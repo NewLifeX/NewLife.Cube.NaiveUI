@@ -496,6 +496,7 @@ onBeforeUnmount(() => {
 
 .logo {
   height: 48px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -513,6 +514,9 @@ onBeforeUnmount(() => {
 }
 
 .logo-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

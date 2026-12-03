@@ -39,7 +39,7 @@
           {{ error }}
         </n-alert>
 
-        <n-grid v-if="view?.kpis.length" class="kpis" :cols="'1 s:2 m:4 l:4'" :x-gap="16" :y-gap="16">
+        <n-grid v-if="view?.kpis.length" class="kpis" :cols="'1 s:2 m:4 l:4'" :x-gap="16" :y-gap="16" responsive="screen">
           <n-gi v-for="kpi in view.kpis" :key="kpi.name">
             <n-card :class="['kpi', `kpi-${kpi.color}`]" hoverable @click="openKpi(kpi.url)">
               <div class="kpi-label">{{ kpi.label }}</div>

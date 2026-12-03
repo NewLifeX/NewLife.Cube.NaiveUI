@@ -193,7 +193,7 @@
                   :parent-value="parentValueOf(field)"
                   @update:value="(v: any) => (formData[formKeyOf(field, formData)] = v)"
                 />
-                <div v-if="field.description" class="field-description">{{ field.description }}</div>
+                <div v-if="field.description && field.description !== (field.displayName || field.name)" class="field-description">{{ field.description }}</div>
               </n-form-item>
             </n-gi>
           </n-grid>
@@ -1315,7 +1315,13 @@ onBeforeUnmount(() => {
   text-decoration: underline;
 }
 
+/* 字段说明独占整行，避免与输入框并排被挤成竖排文字 */
+:deep(.n-form-item-blank) {
+  flex-wrap: wrap;
+}
+
 .field-description {
+  flex-basis: 100%;
   margin-top: 4px;
   color: var(--n-text-color-3);
   font-size: 12px;
