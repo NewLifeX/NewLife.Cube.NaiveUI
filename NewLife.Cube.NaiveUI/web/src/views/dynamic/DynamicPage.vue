@@ -55,6 +55,9 @@
         </n-spin>
       </n-card>
 
+      <!-- 自定义页面（M3：meta.ui.view 注册的渲染器，C-13） -->
+      <component :is="pageRenderer" v-else-if="pageRenderer" :page="typePath" :props="state.ui?.props ?? {}" />
+
       <template v-else>
         <!-- 搜索区 -->
         <SearchBar
@@ -67,7 +70,12 @@
           @reset="handleReset"
         />
 
-        <n-alert v-if="dataError" type="error" class="page-alert" :bordered="false">{{ dataError }}</n-alert>
+        <n-alert v-if="dataError" type="error" class="page-alert" :bordered="false">
+          <div class="page-alert-row">
+            <span>{{ dataError }}</span>
+            <n-button size="tiny" :loading="loading" @click="refresh">{{ t('common.retry') }}</n-button>
+          </div>
+        </n-alert>
 
         <!-- 图表视图 -->
         <n-card v-if="viewMode === 'chart'" class="chart-card">
@@ -212,7 +220,15 @@
           @update:page="onPageChange"
           @update:page-size="onPageSizeChange"
           :row-props="rowProps"
-        />
+        >
+          <template #empty>
+            <n-empty :description="t('common.noData')">
+              <template #extra>
+                <n-button size="small" :loading="loading" @click="refresh">{{ t('common.retry') }}</n-button>
+              </template>
+            </n-empty>
+          </template>
+        </n-data-table>
       </template>
     </template>
 
@@ -400,7 +416,7 @@ import {
 } from '@/utils/search';
 import { resolveCellClass, resolveRowClass, virtualHeader } from '@/utils/rowStyle';
 import { buildLocalStat } from '@/utils/stat';
-import { resolveCellRenderer, resolveToolbarRenderer } from '@/utils/renderers';
+import { getPageRenderer, resolveCellRenderer, resolveToolbarRenderer } from '@/utils/renderers';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
 import { readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
 import { t } from '@/utils/i18n';
@@ -581,6 +597,9 @@ const detailFields = computed(() => {
 const chartList = ref<unknown[]>([]);
 const chartInstances = ref<any[]>([]);
 let chartTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** M3 自定义页：后端 ui.view 命中已注册渲染器时整页替换列表（C-13） */
+const pageRenderer = computed(() => getPageRenderer(String(state.ui?.view ?? '') || null));
 
 // ── 权限 / 工具栏可见性 ──
 const isReadOnly = computed(() => state.pageSetting?.isReadOnly === true);
@@ -1643,6 +1662,13 @@ onBeforeUnmount(() => {
 
 .page-alert {
   margin-bottom: 12px;
+}
+
+.page-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .toolbar {

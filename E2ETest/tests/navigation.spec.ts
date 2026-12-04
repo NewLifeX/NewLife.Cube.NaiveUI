@@ -65,8 +65,8 @@ test.describe('导航与布局交互', () => {
     await tabs.filter({ hasText: '部门' }).locator('.n-tabs-tab__close').click();
     await page.waitForURL('**/Admin/User');
 
-    // 关闭全部回到首页
-    await page.getByRole('button', { name: '更多' }).click();
+    // 关闭全部回到首页（“更多条件”也含“更多”，限定在标签条内）
+    await page.locator('.tab-strip').getByRole('button', { name: '更多' }).click();
     await page.getByText('关闭全部', { exact: true }).click();
     await page.waitForURL('**/home');
     await expect(page.getByText('用户总数')).toBeVisible();

@@ -2,11 +2,12 @@
  * 自定义渲染器注册表（C-13）。
  *
  * - 列表字段：`DataField.view`（或 preset 写入的 renderer）命中注册名时接管单元格；
- * - 自定义工具栏：`ToolbarItem.kind=custom` + `renderer` 命中注册名时接管点击行为。
+ * - 自定义工具栏：`ToolbarItem.kind=custom` + `renderer` 命中注册名时接管点击行为；
+ * - 整页（M3）：页面元数据 `ui.view` 命中已注册组件时整页替换列表。
  *
  * 内置渲染器只依赖 naive-ui，业务可在 main.ts 中按需注册更多。
  */
-import { h, type VNode } from 'vue';
+import { h, type Component, type VNode } from 'vue';
 import { NButton, NProgress, NTag } from 'naive-ui';
 import type { DataField, ToolbarItem } from '@newlifex/cube';
 import { t } from '@/utils/i18n';
@@ -35,6 +36,17 @@ export type ToolbarRenderer = (context: ToolbarRenderContext) => void | Promise<
 
 const cellRenderers = new Map<string, CellRenderer>();
 const toolbarRenderers = new Map<string, ToolbarRenderer>();
+const pageRenderers = new Map<string, Component>();
+
+/** 注册整页渲染器（M3 自定义页，name 对应页面元数据 ui.view） */
+export function registerPageRenderer(name: string, component: Component): void {
+  pageRenderers.set(name.toLowerCase(), component);
+}
+
+/** 取整页渲染器 */
+export function getPageRenderer(name?: string | null): Component | null {
+  return name ? pageRenderers.get(name.toLowerCase()) ?? null : null;
+}
 
 /** 注册单元格渲染器 */
 export function registerCellRenderer(name: string, renderer: CellRenderer): void {

@@ -35,15 +35,25 @@ import ApiErrorListener from '@/components/ApiErrorListener.vue';
 const appStore = useAppStore();
 const theme = computed(() => (appStore.darkMode ? darkTheme : null));
 
+const EN = { locale: enUS, dateLocale: dateEnUS };
 const LOCALES = {
   'zh-CN': { locale: zhCN, dateLocale: dateZhCN },
   'zh-TW': { locale: zhTW, dateLocale: dateZhTW },
-  'en-US': { locale: enUS, dateLocale: dateEnUS },
+  'en-US': EN,
   'ar-SA': { locale: arDZ, dateLocale: dateArDZ },
+  // 其余站点语言暂无 naive 语言包，统一回退英文，避免与界面词表（缺失时回退 en-US）混搭
+  'ja-JP': EN,
+  'ko-KR': EN,
+  'de-DE': EN,
+  'fr-FR': EN,
+  'es-ES': EN,
+  'pt-BR': EN,
+  'ru-RU': EN,
 } as const;
 
-const locale = computed(() => (LOCALES[currentLanguage.value as keyof typeof LOCALES] ?? LOCALES['zh-CN']).locale);
-const dateLocale = computed(() => (LOCALES[currentLanguage.value as keyof typeof LOCALES] ?? LOCALES['zh-CN']).dateLocale);
+const activeLocale = computed(() => LOCALES[currentLanguage.value as keyof typeof LOCALES] ?? EN);
+const locale = computed(() => activeLocale.value.locale);
+const dateLocale = computed(() => activeLocale.value.dateLocale);
 
 /** 设计令牌 → naive 主题覆盖（J-05）：主色、圆角、字号、控件高、浅色侧栏与表格 */
 const themeOverrides = computed<GlobalThemeOverrides>(() => {

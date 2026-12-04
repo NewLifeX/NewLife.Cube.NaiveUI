@@ -55,6 +55,19 @@ const routes: RouteRecordRaw[] = [
         redirect: '/home',
       },
       {
+        // 后端菜单沿用 MVC 专用页路径，映射到 SPA 的专用页实现（H-05 / H-06）
+        path: 'Admin/File',
+        redirect: '/admin/files',
+      },
+      {
+        path: 'Admin/NotificationSend',
+        redirect: '/admin/notify-send',
+      },
+      {
+        path: 'Cube/Widget',
+        redirect: '/admin/widgets',
+      },
+      {
         // SSO 未绑定回跳：后端会落到 MVC 登录地址，SPA 转到登录页并提示
         path: 'Admin/User/Login',
         redirect: (to) => ({ path: '/login', query: { ...to.query, ssoPending: '1' } }),
