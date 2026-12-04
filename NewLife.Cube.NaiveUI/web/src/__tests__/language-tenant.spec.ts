@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { languageHeaders, loadLanguage, saveLanguage } from '@/utils/language';
+import { detectBrowserLanguage, languageHeaders, loadLanguage, saveLanguage } from '@/utils/language';
 import { loadTenant, saveTenant, tenantHeaders } from '@/utils/tenant';
 
 function installStorage() {
@@ -42,6 +42,11 @@ describe('语言偏好', () => {
   it('无 localStorage 时安全降级', () => {
     expect(loadLanguage()).toBe('');
     expect(() => saveLanguage('en-US')).not.toThrow();
+  });
+
+  it('浏览器繁体中文识别为 zh-TW', () => {
+    vi.stubGlobal('navigator', { languages: ['zh-Hant-TW'], language: 'zh-Hant-TW' });
+    expect(detectBrowserLanguage()).toBe('zh-TW');
   });
 });
 

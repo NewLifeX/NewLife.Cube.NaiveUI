@@ -36,13 +36,13 @@ test.describe('权限拦截', () => {
     await page.getByRole('button', { name: '登录' }).click();
     await page.waitForURL('**/home');
 
-    // 菜单只保留有权限的系统管理分组，不出现教务系统
+    // 菜单只保留有权限的系统管理分组，不出现用户管理
     const sider = page.locator('.n-layout-sider');
     await expect(sider.getByText('系统管理', { exact: true })).toBeVisible();
-    await expect(sider.getByText('教务系统', { exact: true })).toHaveCount(0);
+    await expect(sider.getByText('用户', { exact: true })).toHaveCount(0);
 
-    // 直接访问学生页：接口 403，页面给出无权限提示且不展示数据
-    await page.goto('/School/Student');
+    // 直接访问用户页：接口 403，页面给出无权限提示且不展示数据
+    await page.goto('/Admin/User');
     await expect(page.getByText('没有查看权限')).toBeVisible();
     await expect(page.getByRole('button', { name: '新增' })).toHaveCount(0);
   });

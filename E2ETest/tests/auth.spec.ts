@@ -14,7 +14,7 @@ test.describe('认证与会话', () => {
   test('登录页加载正常且无脚本错误', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.goto('/login');
-    await expect(page.getByRole('heading', { name: '魔方NaiveUI皮肤示例' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '新生命用户中心（NaiveUI 皮肤）' })).toBeVisible();
     await expect(page.getByPlaceholder('请输入用户名')).toBeVisible();
     await expect(page.getByPlaceholder('请输入密码')).toBeVisible();
     await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
@@ -41,24 +41,25 @@ test.describe('认证与会话', () => {
     await page.waitForURL('**/home');
     await expect(page.getByRole('heading', { level: 2 })).toContainText('管理员');
     const sider = page.locator('.n-layout-sider');
-    await expect(sider.getByText('教务系统', { exact: true })).toBeVisible();
     await expect(sider.getByText('系统管理', { exact: true })).toBeVisible();
+    await sider.getByText('系统管理', { exact: true }).click();
+    await expect(sider.getByText('用户', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /管理员/ })).toBeVisible();
   });
 
   test('未登录访问受保护页面跳转登录页', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await page.waitForURL(/\/login/);
     await expect(page.getByPlaceholder('请输入用户名')).toBeVisible();
   });
 
   test('登录后回跳到原访问页面', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await page.waitForURL(/\/login/);
     await page.getByPlaceholder('请输入用户名').fill('admin');
     await page.getByPlaceholder('请输入密码').fill('admin');
     await page.getByRole('button', { name: '登录' }).click();
-    await page.waitForURL('**/School/Student');
+    await page.waitForURL('**/Admin/User');
     await expect(page.locator('.n-data-table')).toBeVisible();
   });
 
@@ -87,7 +88,7 @@ test.describe('认证与会话', () => {
     await page.getByRole('button', { name: /管理员/ }).click();
     await page.getByText('退出登录').click();
     await page.waitForURL(/\/login/);
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await page.waitForURL(/\/login/);
   });
 });

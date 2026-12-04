@@ -174,6 +174,71 @@ const FA_MAP: Record<string, string> = {
   'fa-image': 'icon-image',
 };
 
+/**
+ * Element Plus 图标名 → 统一图标名
+ *
+ * 后端菜单表里存的是 Element Plus 名字（User / UserFilled / CirclePlus / DataBoard…），
+ * 不映射的话整棵菜单都会落到兜底图标，侧栏看起来全是同一个图标。
+ */
+const EP_MAP: Record<string, string> = {
+  monitor: 'icon-dashboard',
+  user: 'icon-user',
+  userfilled: 'icon-user-group',
+  circleplus: 'icon-add',
+  operation: 'icon-list',
+  menu: 'icon-menu',
+  timer: 'icon-time',
+  tools: 'icon-settings',
+  files: 'icon-folder',
+  databoard: 'icon-storage',
+  star: 'icon-pricetags',
+  setting: 'icon-settings',
+  homefilled: 'icon-home',
+  odometer: 'icon-cube',
+  dataline: 'icon-line-chart',
+  document: 'icon-document',
+  clock: 'icon-time',
+  lock: 'icon-lock',
+  key: 'icon-key',
+  bell: 'icon-notification',
+  picture: 'icon-image',
+  map: 'icon-map',
+  school: 'icon-school',
+};
+
+/**
+ * 路径语义 → 统一图标名
+ *
+ * 后端不同菜单可能复用同一个 icon 名（例如 Department 与 PrincipalAgent 都是 UserFilled），
+ * 只按 icon 名映射会让兄弟菜单撞图标，因此先按路径语义定图标，识别不了再回退 icon 名。
+ */
+const PATH_MAP: Array<[string, string]> = [
+  ['/admin/user', 'icon-user'],
+  ['/admin/department', 'icon-business'],
+  ['/admin/role', 'icon-shield'],
+  ['/admin/menu', 'icon-menu'],
+  ['/admin/parameter', 'icon-settings'],
+  ['/admin/accessrule', 'icon-key'],
+  ['/admin/core', 'icon-settings'],
+  ['/admin/log', 'icon-document'],
+  ['/admin/lov', 'icon-list'],
+  ['/admin/file', 'icon-folder'],
+  ['/admin/db', 'icon-storage'],
+  ['/admin/xcode', 'icon-code'],
+  ['/admin/tenant', 'icon-business'],
+  ['/admin/online', 'icon-user-group'],
+  ['/admin/star', 'icon-pricetags'],
+  ['/admin/index', 'icon-home'],
+  ['/cube/area', 'icon-map'],
+  ['/cube/app', 'icon-apps'],
+  ['/cube/attachment', 'icon-attachment'],
+  ['/cube/cronjob', 'icon-time'],
+  ['/cube/principalagent', 'icon-mind-mapping'],
+  ['/cube/widget', 'icon-grid'],
+  ['/cube/model', 'icon-code'],
+  ['/notify', 'icon-notification'],
+];
+
 /** 图标选择器候选（名称即保存值） */
 export const ICON_OPTIONS: string[] = [
   'icon-home',
@@ -209,14 +274,29 @@ export const ICON_OPTIONS: string[] = [
 /**
  * 解析图标名对应的组件。
  *
- * @param name 保存的图标名（icon-* 或 fa-*）
+ * @param name 保存的图标名（icon-* / fa-* / Element Plus 名）
  * @returns 组件；未识别返回 undefined
  */
 export function resolveIconComponent(name?: string | null): Component | undefined {
   const text = (name ?? '').trim().toLowerCase();
   if (!text) return undefined;
-  const mapped = FA_MAP[text] ?? text;
+  const mapped = FA_MAP[text] ?? EP_MAP[text] ?? text;
   return ICON_MAP[mapped];
+}
+
+/**
+ * 解析菜单图标：路径语义优先，其次后端 icon 名
+ *
+ * @param path 菜单地址（如 /Admin/User）
+ * @param icon 后端下发的 icon 名（如 User）
+ * @returns 图标组件；都识别不了返回 undefined
+ */
+export function resolveMenuIcon(path?: string | null, icon?: string | null): Component | undefined {
+  const url = (path ?? '').toLowerCase();
+  for (const [prefix, name] of PATH_MAP) {
+    if (url.startsWith(prefix)) return ICON_MAP[name];
+  }
+  return resolveIconComponent(icon);
 }
 
 /** 候选图标列表（用于图标选择器） */

@@ -1,92 +1,115 @@
 <template>
   <n-card v-if="fields.length" class="search-bar" :bordered="true" size="small">
-    <n-form :model="model" label-placement="left" label-width="auto" @submit.prevent="emit('search')">
-      <n-grid :cols="'1 s:2 m:3'" :x-gap="12" :y-gap="8" responsive="screen">
-        <n-gi v-for="field in fields" :key="field.name">
+    <div class="search-head">
+      <div class="search-title">
+        <n-icon class="search-icon"><FunnelOutline /></n-icon>
+        <span>{{ t('list.conditions') }}</span>
+        <n-tag v-if="activeCount" size="small" :bordered="false" type="success">
+          {{ t('list.activeConditions', activeCount) }}
+        </n-tag>
+      </div>
+      <n-button v-if="hasMore" text size="tiny" type="primary" @click="toggleMore">
+        {{ showMore ? t('list.lessConditions') : t('list.moreConditions') }}
+        <template #icon>
+          <n-icon>
+            <ChevronUpOutline v-if="showMore" />
+            <ChevronDownOutline v-else />
+          </n-icon>
+        </template>
+      </n-button>
+    </div>
+
+    <n-form :model="model" label-placement="top" @submit.prevent="emit('search')">
+      <n-grid :cols="'1 s:2 m:3 l:4'" :x-gap="12" :y-gap="8" responsive="screen">
+        <n-gi v-for="field in primaryFields" :key="field.name">
           <n-form-item :label="field.displayName || field.name" :show-feedback="false">
-            <!-- 关键字 -->
-            <n-input
-              v-if="isKeywordField(field)"
-              :value="textValue(field.name)"
-              placeholder="请输入关键字"
-              clearable
-              class="search-keyword"
-              @update:value="(v: string) => setValue(field.name, v)"
-              @keydown.enter.prevent="emit('search')"
+            <RangeControl
+              v-if="isRangeField(field)"
+              :field="field"
+              :model="model"
+              @enter="emit('search')"
             />
-
-            <!-- 日期区间 -->
-            <n-date-picker
-              v-else-if="isRangeField(field) && isDateField(field)"
-              :value="dateRangeValue(field)"
-              type="daterange"
-              clearable
-              style="width: 100%"
-              @update:value="(v: any) => setDateRange(field, v)"
-            />
-
-            <!-- 数值/文本区间 -->
-            <n-input-group v-else-if="isRangeField(field)">
-              <n-input
-                :value="textValue(field.name)"
-                placeholder="开始"
-                @update:value="(v: string) => setValue(field.name, v)"
-              />
-              <n-input
-                :value="textValue(field.end)"
-                placeholder="结束"
-                @update:value="(v: string) => setValue(field.end, v)"
-              />
-            </n-input-group>
-
-            <!-- 枚举 / 布尔 -->
-            <n-select
-              v-else-if="hasOptions(field)"
-              :value="selectValue(field)"
-              :options="optionsOf(field)"
-              :placeholder="searchPlaceholder(field)"
-              clearable
-              style="width: 100%"
-              @update:value="(v: any) => setValue(field.name, v)"
-            />
-
-            <!-- 其它文本 -->
-            <n-input
+            <SearchControl
               v-else
-              :value="textValue(field.name)"
-              :placeholder="searchPlaceholder(field)"
-              clearable
-              @update:value="(v: string) => setValue(field.name, v)"
-              @keydown.enter.prevent="emit('search')"
+              :field="field"
+              :model="model"
+              :parent-value="parentValueOf(field)"
+              @enter="emit('search')"
             />
           </n-form-item>
         </n-gi>
-        <n-gi>
-          <n-space :size="8">
-            <n-button type="primary" :loading="loading" @click="emit('search')">
+        <n-gi v-if="!hasMore" class="search-actions-cell">
+          <n-space :size="8" justify="end">
+            <n-button type="primary" attr-type="submit" :loading="loading">
               <template #icon>
                 <n-icon><SearchOutline /></n-icon>
               </template>
-              搜索
+              {{ t('common.search') }}
             </n-button>
-            <n-button @click="emit('reset')">重置</n-button>
+            <n-button @click="emit('reset')">{{ t('common.reset') }}</n-button>
           </n-space>
         </n-gi>
       </n-grid>
+
+      <template v-if="hasMore && showMore">
+        <n-divider class="more-divider" title-placement="left">{{ t('list.moreConditions') }}</n-divider>
+        <n-grid :cols="'1 s:2 m:3 l:4'" :x-gap="12" :y-gap="8" responsive="screen">
+          <n-gi v-for="field in moreFields" :key="field.name">
+            <n-form-item :label="field.displayName || field.name" :show-feedback="false">
+              <RangeControl
+                v-if="isRangeField(field)"
+                :field="field"
+                :model="model"
+                @enter="emit('search')"
+              />
+              <SearchControl
+                v-else
+                :field="field"
+                :model="model"
+                :parent-value="parentValueOf(field)"
+                @enter="emit('search')"
+              />
+            </n-form-item>
+          </n-gi>
+        </n-grid>
+      </template>
+
+      <div class="search-actions">
+        <n-space :size="8">
+          <n-button type="primary" attr-type="submit" :loading="loading">
+            <template #icon>
+              <n-icon><SearchOutline /></n-icon>
+            </template>
+            {{ t('common.search') }}
+          </n-button>
+          <n-button @click="emit('reset')">{{ t('common.reset') }}</n-button>
+          <n-button v-if="hasMore" text size="small" type="primary" @click="toggleMore">
+            {{ showMore ? t('list.lessConditions') : t('list.moreConditions') }}
+          </n-button>
+        </n-space>
+        <span v-if="activeCount" class="caption muted">{{ t('list.activeConditions', activeCount) }}</span>
+      </div>
     </n-form>
   </n-card>
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { NCard, NButton, NDivider, NForm, NFormItem, NGi, NGrid, NIcon, NSpace, NTag } from 'naive-ui';
+import { ChevronDownOutline, ChevronUpOutline, FunnelOutline, SearchOutline } from '@vicons/ionicons5';
 import type { DataField } from '@newlifex/cube';
-import { SearchOutline } from '@vicons/ionicons5';
-import { isKeywordField, isRangeField, searchPlaceholder } from '@/utils/search';
+import SearchControl from '@/components/SearchControl.vue';
+import RangeControl from '@/components/RangeControl.vue';
+import { countActiveSearch, isRangeField } from '@/utils/search';
+import { t } from '@/utils/i18n';
 
 const props = defineProps<{
   fields: DataField[];
   loading?: boolean;
   /** 搜索表单模型（双向绑定：控件直接写入该对象） */
   model: Record<string, unknown>;
+  /** 折叠状态持久化键（缺省按字段列表哈希） */
+  storageKey?: string;
 }>();
 
 const emit = defineEmits<{
@@ -94,66 +117,41 @@ const emit = defineEmits<{
   (e: 'reset'): void;
 }>();
 
-function textValue(key: string): string {
-  const value = props.model[key];
-  return value === null || value === undefined ? '' : String(value);
-}
+const MAX_PRIMARY = 6;
 
-function setValue(key: string, value: unknown) {
-  props.model[key] = value;
-}
+const hasMore = computed(() => props.fields.length > MAX_PRIMARY);
+const primaryFields = computed(() => (hasMore.value ? props.fields.slice(0, MAX_PRIMARY) : props.fields));
+const moreFields = computed(() => (hasMore.value ? props.fields.slice(MAX_PRIMARY) : []));
+const activeCount = computed(() => countActiveSearch(props.fields, props.model));
 
-function isDateField(field: DataField): boolean {
-  const type = (field.typeName ?? '').toLowerCase();
-  return type === 'datetime' || type === 'date' || type === 'datetimeoffset';
-}
+const storageKey = computed(
+  () => `cube.naive.search.${props.storageKey ?? props.fields.map((field) => field.name).join(',')}`,
+);
 
-function hasOptions(field: DataField): boolean {
-  return (field.dataSource && Object.keys(field.dataSource).length > 0) || field.typeName === 'Boolean';
-}
+const showMore = ref(false);
 
-function optionsOf(field: DataField): Array<{ value: string | boolean; label: string }> {
-  if (field.typeName === 'Boolean' && (!field.dataSource || !Object.keys(field.dataSource).length)) {
-    return [
-      { value: true, label: '是' },
-      { value: false, label: '否' },
-    ];
+function loadShowMore() {
+  try {
+    showMore.value = localStorage.getItem(storageKey.value) === '1';
+  } catch {
+    showMore.value = false;
   }
-  return Object.entries(field.dataSource ?? {}).map(([value, label]) => ({ value, label: String(label) }));
 }
 
-function selectValue(field: DataField): string | boolean | null {
-  const value = props.model[field.name];
-  return value === null || value === undefined || value === '' ? null : (value as string | boolean);
+function toggleMore() {
+  showMore.value = !showMore.value;
+  try {
+    localStorage.setItem(storageKey.value, showMore.value ? '1' : '0');
+  } catch {
+    /* 忽略 */
+  }
 }
 
-function toTimestamp(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const time = new Date(String(value)).getTime();
-  return Number.isNaN(time) ? null : time;
-}
+watch(storageKey, loadShowMore, { immediate: true });
 
-function dateRangeValue(field: DataField & { end: string }): [number, number] | null {
-  const start = toTimestamp(props.model[field.name]);
-  const end = toTimestamp(props.model[field.end]);
-  if (start === null && end === null) return null;
-  return [start ?? Date.now(), end ?? Date.now()];
-}
-
-function toDateText(timestamp: unknown, withTime: boolean): string {
-  if (timestamp === null || timestamp === undefined) return '';
-  const date = new Date(Number(timestamp));
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return withTime ? `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : day;
-}
-
-function setDateRange(field: DataField & { end: string }, value: unknown) {
-  const pair = Array.isArray(value) ? value : [];
-  const withTime = isDateField(field) && (field.typeName ?? '').toLowerCase() !== 'date';
-  props.model[field.name] = pair[0] ? toDateText(pair[0], withTime) : '';
-  props.model[field.end] = pair[1] ? toDateText(pair[1], withTime) : '';
+function parentValueOf(field: DataField): unknown {
+  if (!field.parentField) return undefined;
+  return props.model[field.parentField];
 }
 </script>
 
@@ -161,7 +159,48 @@ function setDateRange(field: DataField & { end: string }, value: unknown) {
 .search-bar {
   margin-bottom: 16px;
 }
-.search-keyword {
-  min-width: 160px;
+
+.search-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.search-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.search-icon {
+  color: var(--brand);
+}
+
+.search-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.search-actions-cell {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.more-divider {
+  margin: 10px 0 12px;
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .search-actions-cell {
+    display: none;
+  }
 }
 </style>

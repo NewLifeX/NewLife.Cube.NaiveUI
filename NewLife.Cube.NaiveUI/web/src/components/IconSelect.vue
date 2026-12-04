@@ -5,7 +5,7 @@
         <n-input
           :value="value ?? ''"
           :disabled="disabled"
-          placeholder="选择或输入图标名"
+          :placeholder="t('field.iconPlaceholder')"
           clearable
           @update:value="(v: string) => emit('update:value', v)"
         >
@@ -34,6 +34,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/utils/i18n';
 import { computed } from 'vue';
 import { AppsOutline } from '@vicons/ionicons5';
 import { iconOptions, resolveIconComponent } from '@/utils/icons';

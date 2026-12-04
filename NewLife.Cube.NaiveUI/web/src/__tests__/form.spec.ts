@@ -72,6 +72,11 @@ describe('校验', () => {
     expect(errors).toEqual([{ field: 'ShortText', message: '短文本不能为空' }]);
   });
 
+  it('只读字段跳过必填校验', () => {
+    const errors = validateFields([field({ name: 'ReadonlyCode', required: true, readOnly: true })], {});
+    expect(errors).toEqual([]);
+  });
+
   it('长度、邮箱、手机、URL 与 JSON 校验', () => {
     const fields = [
       field({ name: 'Name', displayName: '名称', length: 3 }),

@@ -2,14 +2,13 @@ import { expect, test } from '@playwright/test';
 import { collectPageErrors } from './helpers';
 
 /**
- * 这些菜单页不是实体 CRUD / ConfigController 页面，当前元数据驱动皮肤无法渲染。
+ * 这些菜单页不是实体 CRUD / ConfigController 页面，元数据驱动皮肤无法渲染。
  * 用例验证“优雅降级”：显示友好提示、不泄露数据、不产生脚本错误。
+ * 数据库、值集等专用页已由皮肤实现（见下方单独用例），不再属于降级范围。
  */
 const unsupportedPages = [
-  { path: '/School/Abc', name: 'Abc 普通控制器' },
+  { path: '/Demo/Unsupported', name: '未匹配元数据的普通控制器' },
   { path: '/Admin/File', name: '文件管理' },
-  { path: '/Admin/Db', name: '数据库管理' },
-  { path: '/Admin/Lov', name: '值集管理' },
   { path: '/Admin/NotificationSend', name: '发送通知' },
   { path: '/Cube/Widget', name: '工作台部件' },
 ];
@@ -25,6 +24,24 @@ test.describe('专用页优雅降级', () => {
       expect(errors, errors.join('\n')).toEqual([]);
     });
   }
+
+  test('数据库管理 /Admin/Db 渲染数据库概览与备份入口', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.goto('/Admin/Db');
+    await expect(page.getByRole('heading', { name: '数据库', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '备份', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '压缩数据库' })).toBeVisible();
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('值集管理 /Admin/Lov 渲染值集列表', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.goto('/Admin/Lov');
+    await expect(page.locator('.n-data-table')).toBeVisible();
+    await expect(page.locator('.n-data-table-th').filter({ hasText: '值集编码' })).toBeVisible();
+    await expect(page.getByText('页面暂不支持')).toHaveCount(0);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
 
   test('菜单首页 /Admin/Index 跳转到工作台', async ({ page }) => {
     await page.goto('/Admin/Index');

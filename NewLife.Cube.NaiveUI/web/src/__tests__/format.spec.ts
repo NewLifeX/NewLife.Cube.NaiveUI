@@ -115,4 +115,10 @@ describe('辅助函数', () => {
     expect(formatNumber(field({ typeName: 'Int32' }), 'abc')).toBe('abc');
     expect(formatTimeSpan(field({ itemType: 'TimeSpan', description: '单位分钟' }), 90)).toBe('01:30:00');
   });
+
+  it('formatNumber 整数与小数均输出千分位', () => {
+    expect(formatNumber(field({ typeName: 'Int32' }), 1234567)).toBe('1,234,567');
+    expect(formatNumber(field({ typeName: 'Int32' }), -1234)).toBe('-1,234');
+    expect(formatNumber(field({ typeName: 'Decimal', scale: 2 }), 1234567.5)).toBe('1,234,567.50');
+  });
 });

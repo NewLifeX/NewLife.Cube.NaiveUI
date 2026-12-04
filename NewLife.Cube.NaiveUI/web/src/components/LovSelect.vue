@@ -19,11 +19,14 @@ import type { DataField } from '@newlifex/cube';
 import { resolveWidget } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { createLovLoader, optionsFromDataSource, type LovOption } from '@/utils/lov';
+import { t } from '@/utils/i18n';
 
 const props = defineProps<{
   field: DataField;
   value?: unknown;
   disabled?: boolean;
+  /** 显式多选覆盖（搜索区按元数据 multiple 判定，避免名称后缀误判） */
+  multiple?: boolean;
   /** 级联父字段的当前值（枚举子字典过滤） */
   parentValue?: unknown;
 }>();
@@ -37,11 +40,12 @@ const options = ref<LovOption[]>([]);
 const loading = ref(false);
 
 const multiple = computed(() => {
+  if (props.multiple !== undefined) return props.multiple;
   const widget = resolveWidget(props.field).widget;
   return widget === 'lovMulti' || !!props.field.multiple;
 });
 const label = computed(() => props.field.displayName || props.field.name);
-const placeholder = computed(() => `请选择${label.value}`);
+const placeholder = computed(() => t('search.select', label.value));
 
 const filteredOptions = computed(() => {
   const parent = props.parentValue;

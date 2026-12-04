@@ -12,6 +12,8 @@ export interface ColumnPrefs {
   hidden: string[];
   /** 列顺序（字段名） */
   order: string[];
+  /** 固定在左侧的列（字段名）。缺省表示未设置 */
+  fixed?: string[];
 }
 
 const STORAGE_PREFIX = 'cube.naive.columns.';
@@ -32,10 +34,12 @@ export function loadColumnPrefs(path: string): ColumnPrefs {
     const raw = store.getItem(STORAGE_PREFIX + path);
     if (!raw) return { hidden: [], order: [] };
     const parsed = JSON.parse(raw) as Partial<ColumnPrefs>;
-    return {
+    const prefs: ColumnPrefs = {
       hidden: Array.isArray(parsed.hidden) ? parsed.hidden.map(String) : [],
       order: Array.isArray(parsed.order) ? parsed.order.map(String) : [],
     };
+    if (Array.isArray(parsed.fixed)) prefs.fixed = parsed.fixed.map(String);
+    return prefs;
   } catch {
     return { hidden: [], order: [] };
   }
@@ -94,6 +98,11 @@ export function applyColumnPrefs(fields: DataField[], prefs: ColumnPrefs): DataF
     }
     result = ordered;
   }
+
+  if (prefs.fixed?.length) {
+    const fixed = new Set(prefs.fixed.map(lower));
+    result = result.map((field) => (fixed.has(lower(field.name)) ? { ...field, fixed: 'left' as const } : field));
+  }
   return result;
 }
 
@@ -103,6 +112,7 @@ export function buildColumnPrefs(fields: DataField[], hiddenNames: string[]): Co
   return {
     hidden: fields.filter((field) => hidden.has(field.name.toLowerCase())).map((field) => field.name),
     order: fields.map((field) => field.name),
+    fixed: fields.filter((field) => field.fixed === 'left').map((field) => field.name),
   };
 }
 

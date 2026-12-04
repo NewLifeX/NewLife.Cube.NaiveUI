@@ -7,7 +7,7 @@
       :value="areaPath[level] ?? null"
       :options="levelOptions.map((o) => ({ label: o.name, value: o.id }))"
       :disabled="disabled"
-      :placeholder="level === 0 ? '请选择省份' : '请选择下级'"
+      :placeholder="level === 0 ? t('search.select', t('field.province')) : t('search.select', t('field.subRegion'))"
       clearable
       style="width: 100%; margin-bottom: 4px"
       @update:value="(v: any) => onAreaChange(level, v)"
@@ -51,7 +51,7 @@
     :value="toNumber(value)"
     :precision="precisionOf"
     :disabled="disabled"
-    :placeholder="`请输入${label}`"
+    :placeholder="t('search.enter', label)"
     style="width: 100%"
     @update:value="(v: any) => emit('update:value', v ?? '')"
   />
@@ -61,7 +61,7 @@
     :value="toTimestamp(value)"
     type="datetime"
     :disabled="disabled"
-    :placeholder="`请选择${label}`"
+    :placeholder="t('search.select', label)"
     clearable
     style="width: 100%"
     @update:value="(v: any) => emit('update:value', formatDateTime(v, true))"
@@ -72,7 +72,7 @@
     :value="toTimestamp(value)"
     type="date"
     :disabled="disabled"
-    :placeholder="`请选择${label}`"
+    :placeholder="t('search.select', label)"
     clearable
     style="width: 100%"
     @update:value="(v: any) => emit('update:value', formatDateTime(v, false))"
@@ -83,7 +83,7 @@
     :value="(value as string) ?? ''"
     value-format="HH:mm:ss"
     :disabled="disabled"
-    :placeholder="`请选择${label}`"
+    :placeholder="t('search.select', label)"
     clearable
     style="width: 100%"
     @update:value="(v: any) => emit('update:value', v ?? '')"
@@ -105,7 +105,7 @@
     :value="value ?? ''"
     type="textarea"
     :disabled="disabled"
-    :placeholder="`请输入${label}`"
+    :placeholder="t('search.enter', label)"
     :autosize="{ minRows: 3, maxRows: 10 }"
     @update:value="(v: string) => emit('update:value', v)"
   />
@@ -116,7 +116,7 @@
     type="password"
     show-password-on="click"
     :disabled="disabled"
-    :placeholder="`请输入${label}`"
+    :placeholder="t('search.enter', label)"
     @update:value="(v: string) => emit('update:value', v)"
   />
 
@@ -130,7 +130,7 @@
     <n-input
       :value="value ?? ''"
       :disabled="disabled"
-      placeholder="请输入颜色值，如 #18a058"
+      :placeholder="t('field.colorPlaceholder')"
       clearable
       @update:value="(v: string) => emit('update:value', v)"
     />
@@ -166,7 +166,7 @@
     :disabled="disabled"
     :type="inputType"
     :maxlength="field.length && field.length > 0 ? field.length : undefined"
-    :placeholder="`请输入${label}`"
+    :placeholder="t('search.enter', label)"
     clearable
     @update:value="(v: string) => emit('update:value', v)"
   />
@@ -182,6 +182,7 @@ import {
   splitTimeSpan,
   timeSpanUnitOfDescription,
 } from '@newlifex/cube';
+import { t } from '@/utils/i18n';
 import cubeApi from '@/api';
 import IconSelect from '@/components/IconSelect.vue';
 import JsonField from '@/components/JsonField.vue';
@@ -288,13 +289,13 @@ watch(
 );
 
 const spanPartsList = computed(() => [
-  { value: spanBlank.value ? undefined : spanParts.value.hours, max: undefined, precision: 0, placeholder: '时' },
-  { value: spanBlank.value ? undefined : spanParts.value.minutes, max: 59, precision: 0, placeholder: '分' },
+  { value: spanBlank.value ? undefined : spanParts.value.hours, max: undefined, precision: 0, placeholder: t('field.hours') },
+  { value: spanBlank.value ? undefined : spanParts.value.minutes, max: 59, precision: 0, placeholder: t('field.minutes') },
   {
     value: spanBlank.value ? undefined : spanParts.value.seconds,
     max: 59,
     precision: spanUnit.value === 'milliseconds' ? 3 : 0,
-    placeholder: '秒',
+    placeholder: t('field.seconds'),
   },
 ]);
 

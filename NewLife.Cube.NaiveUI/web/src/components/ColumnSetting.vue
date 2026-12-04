@@ -5,20 +5,28 @@
         <template #icon>
           <n-icon><SettingsOutline /></n-icon>
         </template>
-        列设置
+        {{ t('list.columns') }}
       </n-button>
     </template>
     <div class="column-setting">
       <div class="column-header">
-        <span>显示列与顺序</span>
-        <n-button text type="primary" size="tiny" @click="reset">恢复默认</n-button>
+        <span>{{ t('list.columnsTitle') }}</span>
+        <n-button text type="primary" size="tiny" @click="reset">{{ t('list.restoreDefault') }}</n-button>
       </div>
       <div class="column-list">
         <div v-for="(item, index) in orderedFields" :key="item.name" class="column-row">
           <n-checkbox :checked="!hidden.has(item.name.toLowerCase())" @update:checked="(v: boolean) => toggle(item.name, v)">
             {{ item.header || item.displayName || item.name }}
           </n-checkbox>
-          <n-space :size="2">
+          <n-space :size="2" align="center">
+            <n-checkbox
+              size="small"
+              :checked="fixed.has(item.name.toLowerCase())"
+              :title="t('list.fixed')"
+              @update:checked="(v: boolean) => toggleFixed(item.name, v)"
+            >
+              {{ t('list.fixed') }}
+            </n-checkbox>
             <n-button size="tiny" quaternary :disabled="index === 0" @click="move(index, -1)">
               <template #icon>
                 <n-icon><ChevronUpOutline /></n-icon>
@@ -41,6 +49,7 @@ import { computed, ref, watch } from 'vue';
 import type { DataField } from '@newlifex/cube';
 import { ChevronDownOutline, ChevronUpOutline, SettingsOutline } from '@vicons/ionicons5';
 import type { ColumnPrefs } from '@/utils/prefs';
+import { t } from '@/utils/i18n';
 
 const props = defineProps<{
   fields: DataField[];
@@ -54,6 +63,7 @@ const emit = defineEmits<{
 
 const names = ref<string[]>([]);
 const hidden = ref<Set<string>>(new Set());
+const fixed = ref<Set<string>>(new Set());
 
 function syncFromPrefs() {
   const order = prefs.value.order?.length ? prefs.value.order : props.fields.map((field) => field.name);
@@ -74,6 +84,12 @@ function syncFromPrefs() {
     if (field.visible === false && !(prefs.value.order ?? []).length) nextHidden.add(field.name.toLowerCase());
   }
   hidden.value = nextHidden;
+
+  const nextFixed = new Set((prefs.value.fixed ?? []).map((name) => name.toLowerCase()));
+  for (const field of props.fields) {
+    if (field.fixed === 'left') nextFixed.add(field.name.toLowerCase());
+  }
+  fixed.value = nextFixed;
 }
 
 watch(() => props.fields, syncFromPrefs, { immediate: true, deep: false });
@@ -87,7 +103,8 @@ const orderedFields = computed(() => {
 function publish() {
   const orders = orderedFields.value.map((field) => field.name);
   const hiddenNames = orderedFields.value.filter((field) => hidden.value.has(field.name.toLowerCase())).map((field) => field.name);
-  emit('change', { order: orders, hidden: hiddenNames });
+  const fixedNames = orderedFields.value.filter((field) => fixed.value.has(field.name.toLowerCase())).map((field) => field.name);
+  emit('change', { order: orders, hidden: hiddenNames, fixed: fixedNames });
 }
 
 function toggle(name: string, checked: boolean) {
@@ -95,6 +112,14 @@ function toggle(name: string, checked: boolean) {
   if (checked) hidden.value.delete(key);
   else hidden.value.add(key);
   hidden.value = new Set(hidden.value);
+  publish();
+}
+
+function toggleFixed(name: string, checked: boolean) {
+  const key = name.toLowerCase();
+  if (checked) fixed.value.add(key);
+  else fixed.value.delete(key);
+  fixed.value = new Set(fixed.value);
   publish();
 }
 
@@ -111,9 +136,11 @@ function move(index: number, delta: number) {
 function reset() {
   const order = props.fields.map((field) => field.name);
   const defaultHidden = props.fields.filter((field) => field.visible === false).map((field) => field.name);
-  emit('change', { order, hidden: defaultHidden });
+  const defaultFixed = props.fields.filter((field) => field.fixed === 'left').map((field) => field.name);
+  emit('change', { order, hidden: defaultHidden, fixed: defaultFixed });
   names.value = order;
   hidden.value = new Set(defaultHidden.map((name) => name.toLowerCase()));
+  fixed.value = new Set(defaultFixed.map((name) => name.toLowerCase()));
 }
 
 function onVisibleChange() {
@@ -123,7 +150,7 @@ function onVisibleChange() {
 
 <style scoped>
 .column-setting {
-  width: 260px;
+  width: 310px;
 }
 .column-header {
   display: flex;

@@ -7,7 +7,7 @@
       <n-input
         :value="String(value ?? '')"
         :disabled="disabled"
-        :placeholder="isImage ? '图片地址' : '附件地址'"
+        :placeholder="isImage ? t('field.imageUrl') : t('field.fileUrl')"
         clearable
         @update:value="(v: string) => emit('update:value', v)"
       >
@@ -15,14 +15,16 @@
           <n-icon :component="isImage ? ImageOutline : AttachOutline" />
         </template>
       </n-input>
-      <n-button v-if="!disabled" :loading="uploading" @click="chooseFile">上传</n-button>
-      <n-button v-if="value && !isImage" text tag="a" :href="String(value)" target="_blank">下载</n-button>
+      <n-button v-if="!disabled" :loading="uploading" @click="chooseFile">{{ t('common.upload') }}</n-button>
+      <n-button v-if="value && !isImage" text tag="a" :href="String(value)" target="_blank">{{ t('common.download') }}</n-button>
     </div>
     <input ref="inputRef" type="file" class="upload-input" :accept="accept" @change="onFileChange" />
+    <div class="upload-hint caption muted">{{ hint }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { t } from '@/utils/i18n';
 import { computed, ref } from 'vue';
 import { useMessage } from 'naive-ui';
 import { AttachOutline, ImageOutline } from '@vicons/ionicons5';
@@ -37,6 +39,8 @@ const props = defineProps<{
   uploadType?: string;
   /** 主记录主键，编辑场景关联附件 */
   recordId?: number | string;
+  /** 客户端大小上限（MB），默认 10；后端 UploadMaxSize 会再次校验 */
+  maxSizeMb?: number;
 }>();
 
 const emit = defineEmits<{
@@ -50,6 +54,8 @@ const uploading = ref(false);
 const itemType = computed(() => (props.field.itemType ?? '').trim().toLowerCase());
 const isImage = computed(() => itemType.value.startsWith('image') || itemType.value === 'avatar' || itemType.value === 'photo');
 const accept = computed(() => (isImage.value ? 'image/*' : undefined));
+const maxSizeMb = computed(() => props.maxSizeMb ?? 10);
+const hint = computed(() => `${isImage.value ? t('field.image') : t('field.attachment')} · ${t('field.maxSizeHint', maxSizeMb.value)}`);
 
 function chooseFile() {
   inputRef.value?.click();
@@ -61,7 +67,15 @@ async function onFileChange(event: Event) {
   input.value = '';
   if (!file) return;
   if (!props.uploadType) {
-    message.warning('当前字段不支持上传，请直接填写地址');
+    message.warning(t('field.uploadUnsupported'));
+    return;
+  }
+  if (file.size > maxSizeMb.value * 1024 * 1024) {
+    message.error(t('field.sizeExceeded', maxSizeMb.value));
+    return;
+  }
+  if (isImage.value && !file.type.startsWith('image/')) {
+    message.error(t('field.imageOnly'));
     return;
   }
   uploading.value = true;
@@ -73,12 +87,12 @@ async function onFileChange(event: Event) {
     const path = (res.data as { filePath?: string } | null)?.filePath;
     if (path) {
       emit('update:value', path);
-      message.success('上传成功');
+      message.success(t('common.uploaded'));
     } else {
-      message.error(res.message || '上传失败');
+      message.error(res.message || t('common.uploadFailed'));
     }
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '上传失败');
+    message.error(ex instanceof Error ? ex.message : t('common.uploadFailed'));
   } finally {
     uploading.value = false;
   }
@@ -108,5 +122,9 @@ async function onFileChange(event: Event) {
 }
 .upload-input {
   display: none;
+}
+
+.upload-hint {
+  margin-top: 4px;
 }
 </style>

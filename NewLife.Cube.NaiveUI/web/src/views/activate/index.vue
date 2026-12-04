@@ -2,7 +2,7 @@
   <div class="activate-wrap">
     <n-card class="activate-card" :bordered="false">
       <div class="activate-header">
-        <h2>账号激活</h2>
+        <h2>{{ t('activate.title') }}</h2>
         <p v-if="siteConfig?.name" class="activate-sub">{{ siteConfig.name }}</p>
       </div>
 
@@ -14,7 +14,7 @@
           :description="linkResult.subtitle"
         >
           <template #footer>
-            <n-button type="primary" @click="router.push('/login')">去登录</n-button>
+            <n-button type="primary" @click="router.push('/login')">{{ t('activate.goLogin') }}</n-button>
           </template>
         </n-result>
 
@@ -23,28 +23,28 @@
             {{ messageText }}
           </n-alert>
           <n-form :model="form" label-placement="top" @submit.prevent="activate">
-            <n-form-item label="激活渠道">
+            <n-form-item :label="t('activate.channel')">
               <n-radio-group v-model:value="form.channel">
-                <n-radio-button value="mail">邮箱</n-radio-button>
-                <n-radio-button value="sms">手机</n-radio-button>
+                <n-radio-button value="mail">{{ t('login.email') }}</n-radio-button>
+                <n-radio-button value="sms">{{ t('account.mobile') }}</n-radio-button>
               </n-radio-group>
             </n-form-item>
-            <n-form-item label="邮箱或手机号">
-              <n-input v-model:value="form.account" placeholder="请输入注册时使用的邮箱或手机号" clearable />
+            <n-form-item :label="t('activate.account')">
+              <n-input v-model:value="form.account" :placeholder="t('activate.accountPlaceholder')" clearable />
             </n-form-item>
-            <n-form-item label="验证码">
+            <n-form-item :label="t('login.code')">
               <n-input-group>
-                <n-input v-model:value="form.code" placeholder="请输入验证码" clearable />
+                <n-input v-model:value="form.code" :placeholder="t('common.codePlaceholder')" clearable />
                 <n-button :disabled="countdown > 0" :loading="sending" @click="resend">
-                  {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+                  {{ countdown > 0 ? `${countdown}s` : t('login.sendCode') }}
                 </n-button>
               </n-input-group>
             </n-form-item>
             <n-form-item>
-              <n-button type="primary" block :loading="activating" @click="activate">激活账号</n-button>
+              <n-button type="primary" block :loading="activating" @click="activate">{{ t('activate.submit') }}</n-button>
             </n-form-item>
             <n-form-item>
-              <n-button text type="primary" @click="router.push('/login')">返回登录</n-button>
+              <n-button text type="primary" @click="router.push('/login')">{{ t('login.back') }}</n-button>
             </n-form-item>
           </n-form>
         </template>
@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/utils/i18n';
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
@@ -86,11 +87,11 @@ async function activateByLink(token: string, account: string) {
     const ok = res.code === 0 && !!res.data?.activated;
     linkResult.value = {
       success: ok,
-      title: ok ? '激活成功' : '激活失败',
-      subtitle: ok ? '账号已激活，请使用新账号登录' : res.message || '激活链接无效或已过期',
+      title: ok ? t('activate.success') : t('activate.failed'),
+      subtitle: ok ? t('activate.successDesc') : res.message || t('activate.invalidLink'),
     };
   } catch (ex) {
-    linkResult.value = { success: false, title: '激活失败', subtitle: ex instanceof Error ? ex.message : '激活链接无效或已过期' };
+    linkResult.value = { success: false, title: t('activate.failed'), subtitle: ex instanceof Error ? ex.message : t('activate.invalidLink') };
   } finally {
     linking.value = false;
   }
@@ -98,7 +99,7 @@ async function activateByLink(token: string, account: string) {
 
 async function activate() {
   if (!form.account || !form.code) {
-    message.warning('请填写邮箱/手机号与验证码');
+    message.warning(t('activate.fillAll'));
     return;
   }
   activating.value = true;
@@ -106,14 +107,14 @@ async function activate() {
   try {
     const res = await cubeApi.user.activateByCode({ channel: form.channel, account: form.account, code: form.code });
     success.value = res.code === 0 && !!res.data?.activated;
-    messageText.value = success.value ? '激活成功，请使用该账号登录' : res.message || '激活失败';
+    messageText.value = success.value ? t('activate.successDesc2') : res.message || t('activate.failed');
     if (success.value) {
-      message.success('激活成功');
+      message.success(t('activate.success'));
       await router.push('/login');
     }
   } catch (ex) {
     success.value = false;
-    messageText.value = ex instanceof Error ? ex.message : '激活失败';
+    messageText.value = ex instanceof Error ? ex.message : t('activate.failed');
   } finally {
     activating.value = false;
   }
@@ -121,17 +122,17 @@ async function activate() {
 
 async function resend() {
   if (!form.account) {
-    message.warning('请输入邮箱或手机号');
+    message.warning(t('account.identifierPlaceholder'));
     return;
   }
   sending.value = true;
   try {
     const res = await cubeApi.user.sendActivateCode(form.channel, form.account);
     if (res.code !== 0) {
-      message.error(res.message || '发送失败');
+      message.error(res.message || t('common.sendFailed'));
       return;
     }
-    message.success('激活信息已发送');
+    message.success(t('activate.sent'));
     countdown.value = 60;
     if (timer) clearInterval(timer);
     timer = setInterval(() => {
@@ -142,7 +143,7 @@ async function resend() {
       }
     }, 1000);
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '发送失败');
+    message.error(ex instanceof Error ? ex.message : t('common.sendFailed'));
   } finally {
     sending.value = false;
   }

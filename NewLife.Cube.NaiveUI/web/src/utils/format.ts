@@ -6,6 +6,7 @@
  */
 import type { DataField } from '@newlifex/cube';
 import { getFieldValue, resolveWidget, splitTimeSpan, timeSpanUnitOfDescription } from '@newlifex/cube';
+import { t } from '@/utils/i18n';
 
 /** 字段在数据行中的原始值（优先 valueField，如名称列优先取昵称） */
 export function rawFieldValue(record: Record<string, unknown> | null | undefined, field: DataField): unknown {
@@ -70,14 +71,18 @@ export function formatTimeSpan(field: DataField, value: unknown): string {
   return `${pad(parts.hours)}:${pad(parts.minutes)}:${seconds}`;
 }
 
-/** 数字展示：Decimal 按 scale 补齐小数位，其余转字符串 */
+/** 数字展示：Decimal 按 scale 补齐小数位，整数部分统一千分位 */
 export function formatNumber(field: DataField, value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
   const n = Number(value);
   if (!Number.isFinite(n)) return String(value);
   const type = (field.typeName ?? '').toLowerCase();
-  if (type === 'decimal' && field.scale && field.scale > 0) return n.toFixed(field.scale);
-  return String(n);
+  const text = type === 'decimal' && field.scale && field.scale > 0 ? n.toFixed(field.scale) : String(n);
+  const [integer, decimal] = text.split('.');
+  const sign = integer.startsWith('-') ? '-' : '';
+  const digits = sign ? integer.slice(1) : integer;
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return decimal ? `${sign}${grouped}.${decimal}` : `${sign}${grouped}`;
 }
 
 /** 多值拆分：逗号串 / 数组 / JSON 数组 */
@@ -134,7 +139,7 @@ export function formatFieldValue(field: DataField, value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
 
   const widget = resolveWidget(field).widget;
-  if (widget === 'switch') return value === true || value === 'true' || value === 1 || value === '1' ? '是' : '否';
+  if (widget === 'switch') return value === true || value === 'true' || value === 1 || value === '1' ? t('common.trueLabel') : t('common.falseLabel');
   if (widget === 'datetime') return formatDateTime(value, true);
   if (widget === 'date') return formatDateTime(value, false);
   if (widget === 'timeSpan') return formatTimeSpan(field, value);

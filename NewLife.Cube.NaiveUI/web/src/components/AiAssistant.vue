@@ -8,7 +8,7 @@
 <template>
   <div v-if="enabled" class="ai-assistant" :class="{ 'panel-open': visible }" :style="aiStyle">
     <!-- 悬浮球 -->
-    <div class="ai-fab" title="AI 助手" @click="visible = !visible">
+    <div class="ai-fab" :title="t('ai.title')" @click="visible = !visible">
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
         <g fill="#2ecc71">
           <circle cx="12" cy="7" r="4.6" />
@@ -34,10 +34,10 @@
               </g>
               <circle cx="12" cy="12" r="2.6" fill="rgba(0, 0, 0, 0.25)" />
             </svg>
-            AI 助手
+            {{ t('ai.title') }}
           </span>
           <div class="ai-actions">
-            <n-button quaternary size="tiny" class="ai-header-btn" :title="maximized ? '还原' : '最大化'" @click="toggleMaximize">
+            <n-button quaternary size="tiny" class="ai-header-btn" :title="maximized ? t('ai.restore') : t('ai.maximize')" @click="toggleMaximize">
               <template #icon>
                 <n-icon>
                   <ContractOutline v-if="maximized" />
@@ -45,12 +45,12 @@
                 </n-icon>
               </template>
             </n-button>
-            <n-button quaternary size="tiny" class="ai-header-btn" title="清空会话" @click="clear">
+            <n-button quaternary size="tiny" class="ai-header-btn" :title="t('ai.clear')" @click="clear">
               <template #icon>
                 <n-icon><TrashOutline /></n-icon>
               </template>
             </n-button>
-            <n-button quaternary size="tiny" class="ai-header-btn" title="收起" @click="visible = false">
+            <n-button quaternary size="tiny" class="ai-header-btn" :title="t('ai.collapse')" @click="visible = false">
               <template #icon>
                 <n-icon><CloseOutline /></n-icon>
               </template>
@@ -61,7 +61,7 @@
         <div ref="msgBox" class="ai-messages">
           <!-- 欢迎语 + 快捷指令 -->
           <div v-if="messages.length === 0" class="ai-welcome">
-            <p>我是魔方 AI 助手 👋 可以分析当前数据、填写表单、检查系统状态。试试下面的快捷指令，或直接提问。</p>
+            <p>{{ t('ai.welcome') }}</p>
             <div class="ai-quick">
               <n-button v-for="item in quickActions" :key="item.prompt" size="tiny" secondary @click="quick(item.prompt)">
                 {{ item.label }}
@@ -87,26 +87,26 @@
             class="ai-tool"
             :class="{ 'ai-tool-done': card.status === 'done', 'ai-tool-error': card.status === 'error' }"
           >
-            <template v-if="card.status === 'start'">🔧 正在调用 <b>{{ card.name }}</b>...</template>
-            <template v-else-if="card.status === 'done'">✅ <b>{{ card.name }}</b> 完成</template>
-            <template v-else>❌ <b>{{ card.name }}</b> 失败</template>
+            <template v-if="card.status === 'start'">{{ t('ai.calling') }} <b>{{ card.name }}</b>...</template>
+            <template v-else-if="card.status === 'done'">✅ <b>{{ card.name }}</b> {{ t('common.done') }}</template>
+            <template v-else>❌ <b>{{ card.name }}</b> {{ t('common.statusFailed') }}</template>
           </div>
         </div>
 
         <div class="ai-panel-footer">
-          <label class="ai-think" title="深度推理更准确，但耗时更长">
-            <n-checkbox v-model:checked="think" size="small">深度</n-checkbox>
+          <label class="ai-think" :title="t('ai.deepHint')">
+            <n-checkbox v-model:checked="think" size="small">{{ t('ai.deep') }}</n-checkbox>
           </label>
           <n-input
             v-model:value="input"
             class="ai-input"
             type="textarea"
             :autosize="{ minRows: 1, maxRows: 4 }"
-            :placeholder="streaming ? 'AI 正在回复...' : '输入问题，Enter 发送'"
+            :placeholder="streaming ? t('ai.replying') : t('ai.inputPlaceholder')"
             :disabled="streaming"
             @keydown.enter.exact.prevent="send"
           />
-          <n-button type="primary" circle title="发送" :loading="streaming" @click="send">
+          <n-button type="primary" circle :title="t('ai.send')" :loading="streaming" @click="send">
             <template #icon>
               <n-icon><SendOutline /></n-icon>
             </template>
@@ -118,6 +118,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/utils/i18n';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useMessage } from 'naive-ui';
@@ -180,20 +181,20 @@ let sessionId = loadAiSessionId(pageKey);
 const quickActions = computed(() => {
   if (aiPageContext.page === 'form') {
     return [
-      { label: '📝 帮我填表', prompt: '帮我填写当前表单' },
-      ...(aiPageContext.mode === 'edit' ? [{ label: '🔍 分析当前记录', prompt: '分析当前记录' }] : []),
-      { label: '🩺 系统诊断', prompt: '检查系统运行状态' },
+      { label: t('ai.actionFillForm'), prompt: t('ai.promptFillForm') },
+      ...(aiPageContext.mode === 'edit' ? [{ label: t('ai.actionAnalyzeRecord'), prompt: t('ai.promptAnalyzeRecord') }] : []),
+      { label: t('ai.actionDiagnose'), prompt: t('ai.promptDiagnose') },
     ];
   }
   if (aiPageContext.page === 'detail') {
     return [
-      { label: '🔍 分析当前记录', prompt: '分析当前记录' },
-      { label: '🩺 系统诊断', prompt: '检查系统运行状态' },
+      { label: t('ai.actionAnalyzeRecord'), prompt: t('ai.promptAnalyzeRecord') },
+      { label: t('ai.actionDiagnose'), prompt: t('ai.promptDiagnose') },
     ];
   }
   return [
-    { label: '📊 分析当前数据', prompt: '分析当前列表数据' },
-    { label: '🩺 系统诊断', prompt: '检查系统运行状态' },
+    { label: t('ai.actionAnalyzeData'), prompt: t('ai.promptAnalyzeData') },
+    { label: t('ai.actionDiagnose'), prompt: t('ai.promptDiagnose') },
   ];
 });
 
@@ -243,7 +244,7 @@ function appendAssistant(): Msg {
 /** 处理工具事件（tool_call_start / tool_call_done / tool_call_error） */
 function handleTool(status: 'start' | 'done' | 'error', json: AiSseEvent) {
   const id = String(json.toolCallId || '');
-  const name = String(json.name || '工具');
+  const name = String(json.name || t('ai.tools'));
   let card = toolCards.value.find((item) => item.id === id);
   if (!card) {
     card = { id, name, status: 'start' };
@@ -261,7 +262,7 @@ function handleTool(status: 'start' | 'done' | 'error', json: AiSseEvent) {
         if (data?.kind === 'fill_form' && data.values) {
           if (applyAiFillValues(data.values)) {
             const names = Object.keys(data.values).join(', ');
-            message.success(`AI 已预填 ${Object.keys(data.values).length} 个字段：${names}`);
+            message.success(t('ai.prefilled', Object.keys(data.values).length, names));
           }
         }
       } catch {
@@ -351,7 +352,7 @@ async function send() {
     const contentType = resp.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream')) {
       const body = await resp.text();
-      let textMessage = 'AI 请求失败';
+      let textMessage = t('ai.requestFailed');
       try {
         const data = body ? (JSON.parse(body) as { message?: string }) : null;
         if (data?.message) textMessage = data.message;
@@ -362,7 +363,7 @@ async function send() {
     }
 
     const reader = resp.body?.getReader();
-    if (!reader) throw new Error('AI 响应流不可用');
+    if (!reader) throw new Error(t('ai.streamUnavailable'));
 
     const decoder = new TextDecoder();
     let buffer = '';
@@ -385,7 +386,7 @@ async function send() {
         } else if (json.type === 'run_js') {
           handleRunJs(json);
         } else if (json.type === 'error') {
-          assistant.html = `<span style="color:#c62828">⚠️ ${String(json.message || 'AI 调用失败')}</span>`;
+          assistant.html = `<span style="color:#c62828">⚠️ ${String(json.message || t('ai.callFailed'))}</span>`;
           scrollBottom();
         }
         // message_start / message_done / thinking_delta / heartbeat 无需处理
@@ -393,14 +394,14 @@ async function send() {
     }
   } catch (err) {
     assistant.html = `<span style="color:#c62828">⚠️ ${
-      err instanceof Error ? err.message : '请求失败'
-    }</span><br><small>请确认 AI 服务已启用（系统设置中开启 AISwitch）</small>`;
+      err instanceof Error ? err.message : t('ai.requestError')
+    }</span><br><small>${t('ai.serviceDisabled')}</small>`;
   } finally {
     // 标记遗留“正在调用”的工具卡片为中断
     for (const card of toolCards.value) {
       if (card.status === 'start') {
         card.status = 'error';
-        card.name += '（中断）';
+        card.name += t('ai.interrupted');
       }
     }
     streaming.value = false;

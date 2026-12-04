@@ -2,72 +2,72 @@
   <div class="forgot-wrap">
     <n-card class="forgot-card" :bordered="false">
       <div class="forgot-header">
-        <h2>重置密码</h2>
+        <h2>{{ t('forgot.resetTitle') }}</h2>
         <p v-if="siteConfig?.name" class="forgot-sub">{{ siteConfig.name }}</p>
       </div>
 
       <n-alert v-if="channels.length === 0" type="warning" :bordered="false">
-        站点未开启短信或邮件通道，暂不支持自助重置密码，请联系管理员
+        {{ t('forgot.channelDisabled') }}
       </n-alert>
 
       <n-form v-else-if="step === 'input'" :model="form" label-placement="top" @submit.prevent="onSendCode">
-        <n-form-item label="手机号或邮箱">
-          <n-input v-model:value="form.username" placeholder="请输入手机号或邮箱" clearable />
+        <n-form-item :label="t('forgot.identifier')">
+          <n-input v-model:value="form.username" :placeholder="t('forgot.identifierPlaceholder')" clearable />
         </n-form-item>
-        <n-form-item v-if="channels.length > 1" label="验证渠道">
+        <n-form-item v-if="channels.length > 1" :label="t('forgot.channel')">
           <n-radio-group v-model:value="form.channel">
             <n-radio-button v-for="channel in channels" :key="channel" :value="channel">
-              {{ channel === 'Sms' ? '短信' : '邮箱' }}
+              {{ channel === 'Sms' ? t('notify.sms') : t('login.email') }}
             </n-radio-button>
           </n-radio-group>
         </n-form-item>
-        <n-form-item v-if="showCaptcha" label="图形验证码">
+        <n-form-item v-if="showCaptcha" :label="t('login.captcha')">
           <div class="captcha-row">
-            <n-input v-model:value="captchaCode" placeholder="请输入图形验证码" clearable class="captcha-input" />
-            <div class="captcha-image" title="点击刷新" @click="loadCaptcha">
-              <img v-if="captchaImageSrc" :src="captchaImageSrc" alt="验证码" />
+            <n-input v-model:value="captchaCode" :placeholder="t('login.captchaPlaceholder')" clearable class="captcha-input" />
+            <div class="captcha-image" :title="t('login.captchaRefresh')" @click="loadCaptcha">
+              <img v-if="captchaImageSrc" :src="captchaImageSrc" :alt="t('login.code')" />
               <span v-else v-html="captchaSvg"></span>
             </div>
           </div>
         </n-form-item>
         <n-alert v-if="error" type="error" :bordered="false" class="forgot-alert">{{ error }}</n-alert>
         <n-form-item>
-          <n-button type="primary" block :loading="sending" @click="onSendCode">发送验证码</n-button>
+          <n-button type="primary" block :loading="sending" @click="onSendCode">{{ t('common.sendCode') }}</n-button>
         </n-form-item>
         <n-form-item>
-          <n-button text type="primary" @click="router.push('/login')">返回登录</n-button>
+          <n-button text type="primary" @click="router.push('/login')">{{ t('login.back') }}</n-button>
         </n-form-item>
       </n-form>
 
       <n-form v-else :model="form" label-placement="top" @submit.prevent="onConfirmReset">
-        <n-form-item label="验证码">
+        <n-form-item :label="t('login.code')">
           <n-input-group>
-            <n-input v-model:value="form.code" placeholder="请输入验证码" clearable />
+            <n-input v-model:value="form.code" :placeholder="t('common.codePlaceholder')" clearable />
             <n-button :disabled="countdown > 0" :loading="sending" @click="onSendCode">
-              {{ countdown > 0 ? `${countdown}s` : '重新发送' }}
+              {{ countdown > 0 ? `${countdown}s` : t('login.resend') }}
             </n-button>
           </n-input-group>
         </n-form-item>
-        <n-form-item label="新密码">
-          <n-input v-model:value="form.newPassword" type="password" show-password-on="click" placeholder="请输入新密码" />
+        <n-form-item :label="t('security.newPassword')">
+          <n-input v-model:value="form.newPassword" type="password" show-password-on="click" :placeholder="t('forgot.newPasswordPlaceholder')" />
         </n-form-item>
-        <n-form-item label="确认密码">
+        <n-form-item :label="t('common.confirmPassword')">
           <n-input
             v-model:value="form.confirmPassword"
             type="password"
             show-password-on="click"
-            placeholder="请再次输入新密码"
+            :placeholder="t('forgot.confirmPlaceholder')"
           />
         </n-form-item>
         <n-alert v-if="error" type="error" :bordered="false" class="forgot-alert">{{ error }}</n-alert>
         <n-form-item>
-          <n-button type="primary" block :loading="submitting" @click="onConfirmReset">确认重置</n-button>
+          <n-button type="primary" block :loading="submitting" @click="onConfirmReset">{{ t('forgot.confirmReset') }}</n-button>
         </n-form-item>
         <n-form-item>
           <n-space :size="12">
-            <n-button text type="primary" @click="onBack">上一步</n-button>
+            <n-button text type="primary" @click="onBack">{{ t('common.previous') }}</n-button>
             <n-divider vertical />
-            <n-button text type="primary" @click="router.push('/login')">返回登录</n-button>
+            <n-button text type="primary" @click="router.push('/login')">{{ t('login.back') }}</n-button>
           </n-space>
         </n-form-item>
       </n-form>
@@ -76,6 +76,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/utils/i18n';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
@@ -151,14 +152,22 @@ async function loadCaptcha() {
 
 async function onSendCode() {
   if (!form.username) {
-    message.warning('请输入手机号或邮箱');
+    message.warning(t('forgot.identifierPlaceholder'));
     return;
   }
   if (showCaptcha.value && !captchaCode.value) {
-    message.warning('请输入图形验证码');
+    message.warning(t('login.captchaPlaceholder'));
     return;
   }
-  if (channels.value.length === 1) form.channel = channels.value[0];
+  // 按账号格式自动选择渠道：邮箱 → 邮件，手机号 → 短信
+  const account = form.username.trim();
+  if (account.includes('@') && channels.value.includes('Mail')) form.channel = 'Mail';
+  else if (/^1[3-9]\d{9}$/.test(account) && channels.value.includes('Sms')) form.channel = 'Sms';
+  else if (channels.value.length === 1) form.channel = channels.value[0];
+  else if (!channels.value.includes(form.channel)) {
+    error.value = t('forgot.channelMismatch');
+    return;
+  }
   sending.value = true;
   error.value = '';
   try {
@@ -170,15 +179,15 @@ async function onSendCode() {
       captchaCode: captchaCode.value || undefined,
     });
     if (res.code !== 0) {
-      error.value = res.message || '发送失败，请稍后重试';
+      error.value = res.message || t('forgot.sendFailed');
       if (showCaptcha.value) await loadCaptcha();
       return;
     }
     step.value = 'verify';
     startCountdown();
-    message.success('验证码已发送');
+    message.success(t('common.codeSent'));
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '发送失败，请稍后重试';
+    error.value = ex instanceof Error ? ex.message : t('forgot.sendFailed');
   } finally {
     sending.value = false;
   }
@@ -186,7 +195,7 @@ async function onSendCode() {
 
 async function onConfirmReset() {
   if (!form.code) {
-    error.value = '请输入验证码';
+    error.value = t('common.codePlaceholder');
     return;
   }
   const passwordError = validatePassword(form.newPassword, config.value?.security);
@@ -225,13 +234,13 @@ async function onConfirmReset() {
       challengeId,
     });
     if (res.code !== 0) {
-      error.value = res.message || '重置失败，请重试';
+      error.value = res.message || t('forgot.resetFailed');
       return;
     }
-    message.success('密码重置成功，请使用新密码登录');
+    message.success(t('forgot.resetSuccess'));
     await router.push('/login');
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '重置失败，请重试';
+    error.value = ex instanceof Error ? ex.message : t('forgot.resetFailed');
   } finally {
     submitting.value = false;
   }

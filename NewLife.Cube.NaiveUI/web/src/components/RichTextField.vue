@@ -6,12 +6,12 @@
           :value="String(value ?? '')"
           type="textarea"
           :disabled="disabled"
-          :placeholder="`请输入${label}`"
+          :placeholder="t('search.enter', label ?? '')"
           :autosize="{ minRows: 6, maxRows: 14 }"
           @update:value="(v: string) => emit('update:value', v)"
         />
       </n-tab-pane>
-      <n-tab-pane name="preview" tab="预览">
+      <n-tab-pane name="preview" :tab="t('field.preview')">
         <div class="rich-preview" v-html="previewHtml"></div>
       </n-tab-pane>
     </n-tabs>
@@ -21,6 +21,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { renderMarkdown } from '@/utils/markdown';
+import { sanitizeHtml } from '@/utils/sanitize';
+import { t } from '@/utils/i18n';
 
 const props = defineProps<{
   value?: unknown;
@@ -37,9 +39,9 @@ const emit = defineEmits<{
 const tab = ref('edit');
 const isMarkdown = computed(() => props.mode === 'markdown');
 const previewHtml = computed(() => {
-  const text = props.value ?? '';
-  if (!text) return '<span class="rich-empty">暂无内容</span>';
-  return isMarkdown.value ? renderMarkdown(text) : String(text);
+  const text = String(props.value ?? '');
+  if (!text) return `<span class="rich-empty">${t('common.empty')}</span>`;
+  return isMarkdown.value ? renderMarkdown(text) : sanitizeHtml(text);
 });
 </script>
 

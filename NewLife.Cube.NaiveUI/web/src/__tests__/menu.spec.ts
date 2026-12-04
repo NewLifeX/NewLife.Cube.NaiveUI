@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuItem } from '@newlifex/cube';
-import { filterMenus, findMenuChain, flattenMenus, leafMenus, resolveMenuIcon } from '@/utils/menu';
+import { filterMenus, findMenuByPath, findMenuChain, flattenMenus, leafMenus, resolveMenuIcon } from '@/utils/menu';
 
 const menus = [
   {
@@ -45,6 +45,16 @@ describe('菜单工具', () => {
     expect(filterMenus(menus, '  ')).toBe(menus);
   });
 
+  it('过滤 ~ 快捷入口根菜单', () => {
+    const withQuick = [
+      ...menus,
+      { id: 20, name: '~quick', displayName: '快捷入口', parentId: 0, url: '/quick' },
+      { id: 21, name: 'QuickUser', displayName: '~用户快捷', parentId: 0, url: '/quick/user' },
+    ] as MenuItem[];
+    expect(filterMenus(withQuick, '').map((item) => item.name)).toEqual(['School', 'Admin']);
+    expect(leafMenus(withQuick).map((item) => item.name)).not.toContain('~quick');
+  });
+
   it('面包屑链按路径回溯', () => {
     expect(findMenuChain(menus, '/School/Student').map((item) => item.displayName)).toEqual(['教务系统', '学生']);
     expect(findMenuChain(menus, '/Unknown')).toEqual([]);
@@ -52,6 +62,28 @@ describe('菜单工具', () => {
 
   it('叶子菜单只含有 URL 的节点', () => {
     expect(leafMenus(menus).map((item) => item.url)).toEqual(['/School', '/School/Class', '/School/Student', '/Admin', '/Admin/User']);
+  });
+
+  it('拼音全拼与首字母命中', () => {
+    const pinyinMenus = [
+      { id: 9, name: 'User', displayName: '用户管理', parentId: 0, url: '/Admin/User', visible: true, pinYin: 'yonghuguanli', initials: 'yhdl', children: [] },
+    ] as MenuItem[];
+    expect(filterMenus(pinyinMenus, 'yonghu').map((item) => item.name)).toEqual(['User']);
+    expect(filterMenus(pinyinMenus, 'yhdl').map((item) => item.name)).toEqual(['User']);
+    expect(filterMenus(pinyinMenus, '不存在')).toEqual([]);
+  });
+
+  it('visible=false 的菜单不渲染', () => {
+    const hiddenMenus = [
+      { id: 1, name: 'A', displayName: 'A', parentId: 0, url: '/a', visible: true, children: [] },
+      { id: 2, name: 'B', displayName: 'B', parentId: 0, url: '/b', visible: false, children: [] },
+    ] as MenuItem[];
+    expect(filterMenus(hiddenMenus, '').map((item) => item.name)).toEqual(['A']);
+  });
+
+  it('按路径查找菜单节点', () => {
+    expect(findMenuByPath(menus, '/School/Student')?.name).toBe('Student');
+    expect(findMenuByPath(menus, '/missing')).toBeNull();
   });
 
   it('FontAwesome 图标映射', () => {

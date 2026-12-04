@@ -1,0 +1,441 @@
+/*
+ * NaiveUI 皮肤样式入口（J-05 / J-01）。
+ *
+ * 设计令牌与《NaiveUI-设计说明》§3 对齐：主色 #18a058、控件高 34、圆角 3、正文 14。
+ * naive 组件的颜色优先由 App.vue 的 themeOverrides 控制；本文件只负责
+ * 壳层布局、行/单元格语义色、RTL 方向与少量通用工具类。
+ */
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans', system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
+  --fs-page-title: 20px;
+  --fs-card-title: 16px;
+  --fs-body: 14px;
+  --fs-small: 13px;
+  --fs-caption: 12px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+
+  --radius-sm: 2px;
+  --radius: 3px;
+  --radius-lg: 6px;
+  --radius-pill: 999px;
+
+  --control-h: 34px;
+  --control-h-sm: 28px;
+  --control-h-lg: 40px;
+
+  --brand: #18a058;
+  --brand-hover: #36ad6a;
+  --brand-pressed: #0c7a43;
+  --brand-soft: rgba(24, 160, 88, 0.1);
+  --brand-soft-strong: rgba(24, 160, 88, 0.16);
+  --on-brand: #ffffff;
+
+  --success: #18a058;
+  --success-soft: rgba(24, 160, 88, 0.1);
+  --warning: #f0a020;
+  --warning-soft: rgba(240, 160, 32, 0.12);
+  --danger: #d03050;
+  --danger-soft: rgba(208, 48, 80, 0.1);
+  --info: #2080f0;
+  --info-soft: rgba(32, 128, 240, 0.09);
+
+  --bg-page: #f5f7f9;
+  --bg-body: #ffffff;
+  --bg-card: #ffffff;
+  --bg-sider: #ffffff;
+  --bg-fill: #fafafc;
+  --bg-hover: #f3f3f5;
+
+  --border: #efeff5;
+  --border-strong: #e0e0e6;
+  --divider: #efeff5;
+
+  --text-1: #1f2225;
+  --text-2: #333639;
+  --text-3: #767c82;
+  --text-4: #a0a5ab;
+
+  --shadow-pop: 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 9px 28px 8px rgba(0, 0, 0, 0.05);
+
+  --sider-w: 228px;
+  --sider-collapsed-w: 64px;
+  --header-h: 48px;
+  --tabs-h: 40px;
+  --content-pad: 16px;
+
+  color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  --brand: #63e2b7;
+  --brand-hover: #7decc8;
+  --brand-pressed: #4fc79f;
+  --brand-soft: rgba(99, 226, 183, 0.14);
+  --brand-soft-strong: rgba(99, 226, 183, 0.22);
+  --on-brand: #101014;
+
+  --success: #63e2b7;
+  --success-soft: rgba(99, 226, 183, 0.14);
+  --warning: #f2c97d;
+  --warning-soft: rgba(242, 201, 125, 0.14);
+  --danger: #e88080;
+  --danger-soft: rgba(232, 128, 128, 0.14);
+  --info: #70c0e8;
+  --info-soft: rgba(112, 192, 232, 0.14);
+
+  --bg-page: #101014;
+  --bg-body: #101014;
+  --bg-card: #18181c;
+  --bg-sider: #18181c;
+  --bg-fill: #1f1f23;
+  --bg-hover: rgba(255, 255, 255, 0.09);
+
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --divider: rgba(255, 255, 255, 0.09);
+
+  --text-1: rgba(255, 255, 255, 0.92);
+  --text-2: rgba(255, 255, 255, 0.82);
+  --text-3: rgba(255, 255, 255, 0.52);
+  --text-4: rgba(255, 255, 255, 0.38);
+  --shadow-pop: 0 3px 6px -4px rgba(0, 0, 0, 0.5), 0 6px 16px 0 rgba(0, 0, 0, 0.45), 0 9px 28px 8px rgba(0, 0, 0, 0.35);
+
+  color-scheme: dark;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  color: var(--text-2);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--brand-hover);
+}
+
+code,
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ============ 通用工具类 ============ */
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+
+.page-title {
+  margin: 0;
+  font-size: var(--fs-page-title);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.page-desc {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.caption {
+  font-size: var(--fs-caption);
+}
+
+.inline-code {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-fill);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============ 行底色（C-03） ============ */
+.n-data-table-tr.row-vip td,
+.n-data-table-tr.row-vip .n-data-table-td {
+  background: rgba(240, 160, 32, 0.09) !important;
+}
+
+.n-data-table-tr.row-risk td,
+.n-data-table-tr.row-risk .n-data-table-td {
+  background: rgba(208, 48, 80, 0.07) !important;
+}
+
+.n-data-table-tr.row-disabled td,
+.n-data-table-tr.row-disabled .n-data-table-td {
+  background: var(--bg-fill) !important;
+  color: var(--text-3) !important;
+}
+
+.n-data-table-tr.row-success td,
+.n-data-table-tr.row-success .n-data-table-td {
+  background: rgba(24, 160, 88, 0.07) !important;
+}
+
+.n-data-table-tr.row-info td,
+.n-data-table-tr.row-info .n-data-table-td {
+  background: rgba(32, 128, 240, 0.06) !important;
+}
+
+/* 语义色文字：hover 只改背景，不改变语义色 */
+.cell-success {
+  color: var(--success);
+  font-weight: 500;
+}
+
+.cell-warning {
+  color: var(--warning);
+  font-weight: 500;
+}
+
+.cell-danger {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.cell-info {
+  color: var(--info);
+}
+
+.cell-muted {
+  color: var(--text-3);
+}
+
+.cell-primary {
+  color: var(--brand);
+}
+
+.cell-virtual {
+  font-style: italic;
+}
+
+.cell-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-fill);
+}
+
+.cell-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+/* ============ RTL（J-01） ============ */
+html[dir='rtl'] body {
+  direction: rtl;
+}
+
+html[dir='rtl'] .layout-header,
+html[dir='rtl'] .header-left,
+html[dir='rtl'] .header-right,
+html[dir='rtl'] .page-head,
+html[dir='rtl'] .toolbar,
+html[dir='rtl'] .tab-strip,
+html[dir='rtl'] .banner,
+html[dir='rtl'] .notice-main,
+html[dir='rtl'] .stat-row {
+  flex-direction: row-reverse;
+}
+
+html[dir='rtl'] .cell-tags,
+html[dir='rtl'] .stats,
+html[dir='rtl'] .filters {
+  flex-direction: row-reverse;
+}
+
+html[dir='rtl'] .n-data-table .n-data-table-th,
+html[dir='rtl'] .n-data-table .n-data-table-td {
+  text-align: right;
+}
+
+html[dir='rtl'] .sse-stream,
+html[dir='rtl'] pre,
+html[dir='rtl'] code,
+html[dir='rtl'] .mono,
+html[dir='rtl'] .file-path,
+html[dir='rtl'] .breadcrumb {
+  direction: ltr;
+  text-align: left;
+}
+
+html[dir='rtl'] .n-menu {
+  text-align: right;
+}
+
+/* ============ 移动端（B-10） ============ */
+@media (max-width: 767px) {
+  body {
+    font-size: var(--fs-small);
+  }
+
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .page-title {
+    font-size: 18px;
+  }
+}
+
+@media (pointer: coarse) {
+  .n-button {
+    min-height: 36px;
+  }
+
+  .n-data-table-td {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ============ 新增/编辑弹窗：宽弹窗 + 三列栅格 + 固定底部操作栏 ============ */
+.cube-form-modal {
+  width: min(1040px, 92vw) !important;
+  max-width: calc(100vw - 32px) !important;
+}
+
+.cube-form-modal .n-card-content {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+}
+
+.cube-form-modal .n-card__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  border-top: 1px solid var(--divider);
+  background: var(--bg-card);
+}
+
+.form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+}
+
+.form-footer .required-hint {
+  font-size: var(--fs-caption);
+  color: var(--danger);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--sp-4);
+}
+
+.form-grid .form-grid-item {
+  min-width: 0;
+}
+
+.form-grid .form-grid-item.wide {
+  grid-column: span 3;
+}
+
+@media (max-width: 1199px) {
+  .cube-form-modal {
+    width: min(880px, 94vw) !important;
+  }
+
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .form-grid .form-grid-item.wide {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 959px) {
+  .cube-form-modal {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100vh;
+    margin: 0;
+    border-radius: 0;
+    align-self: flex-start;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cube-form-modal .n-card-content {
+    max-height: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .form-grid .form-grid-item.wide {
+    grid-column: span 1;
+  }
+}

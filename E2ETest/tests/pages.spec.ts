@@ -3,9 +3,6 @@ import { collectPageErrors } from './helpers';
 
 /** 菜单中的全部实体列表页（目录节点、配置页与专用页由其他用例覆盖） */
 const entityPages: { path: string; name: string }[] = [
-  { path: '/Test/TestField', name: '字段类型测试' },
-  { path: '/School/Class', name: '班级' },
-  { path: '/School/Student', name: '学生' },
   { path: '/Admin/User', name: '用户' },
   { path: '/Admin/Department', name: '部门' },
   { path: '/Admin/Role', name: '角色' },

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import DefaultLayout from '@/layouts/default.vue';
 import cubeApi from '@/api';
 import { buildLoginLocation, isAuthPath } from '@/utils/redirect';
+import { t } from '@/utils/i18n';
 
 /** 无需登录即可访问的页面 */
 const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/activate', '/403'];
@@ -11,31 +12,31 @@ const routes: RouteRecordRaw[] = [
     path: '/login',
     name: 'Login',
     component: () => import('@/views/login/index.vue'),
-    meta: { title: '登录' },
+    meta: { title: 'login.title' },
   },
   {
     path: '/register',
     name: 'Register',
     component: () => import('@/views/login/register.vue'),
-    meta: { title: '注册' },
+    meta: { title: 'register.title' },
   },
   {
     path: '/forgot-password',
     name: 'ForgotPassword',
     component: () => import('@/views/login/forgot-password.vue'),
-    meta: { title: '重置密码' },
+    meta: { title: 'forgot.resetTitle' },
   },
   {
     path: '/activate',
     name: 'Activate',
     component: () => import('@/views/activate/index.vue'),
-    meta: { title: '账号激活' },
+    meta: { title: 'activate.title' },
   },
   {
     path: '/403',
     name: 'Forbidden',
     component: () => import('@/views/error/403.vue'),
-    meta: { title: '没有访问权限' },
+    meta: { title: 'status.forbiddenTitle' },
   },
   {
     path: '/',
@@ -46,7 +47,7 @@ const routes: RouteRecordRaw[] = [
         path: 'home',
         name: 'Home',
         component: () => import('@/views/home/index.vue'),
-        meta: { title: '首页' },
+        meta: { title: 'nav.home' },
       },
       {
         // Cube 菜单「首页」指向 Admin/Index，SPA 的工作台在 /home
@@ -54,22 +55,105 @@ const routes: RouteRecordRaw[] = [
         redirect: '/home',
       },
       {
+        // SSO 未绑定回跳：后端会落到 MVC 登录地址，SPA 转到登录页并提示
+        path: 'Admin/User/Login',
+        redirect: (to) => ({ path: '/login', query: { ...to.query, ssoPending: '1' } }),
+      },
+      {
+        path: 'Admin/User/Register',
+        redirect: (to) => ({ path: '/register', query: { ...to.query } }),
+      },
+      {
         path: 'account/profile',
         name: 'Profile',
         component: () => import('@/views/account/profile.vue'),
-        meta: { title: '个人资料' },
+        meta: { title: 'account.profileTitle' },
       },
       {
         path: 'account/security',
         name: 'Security',
         component: () => import('@/views/account/security.vue'),
-        meta: { title: '安全设置' },
+        meta: { title: 'nav.security' },
+      },
+      {
+        path: 'notify',
+        name: 'Notify',
+        component: () => import('@/views/notify/index.vue'),
+        meta: { title: 'notify.title' },
+      },
+      {
+        path: 'admin/role-permission',
+        name: 'AdminRolePermission',
+        component: () => import('@/views/admin/RolePermission.vue'),
+        meta: { title: 'admin.rolePermission' },
+      },
+      {
+        path: 'admin/user-role',
+        name: 'AdminUserRole',
+        component: () => import('@/views/admin/UserRole.vue'),
+        meta: { title: 'admin.userRole' },
+      },
+      {
+        path: 'admin/settings',
+        name: 'AdminSettings',
+        component: () => import('@/views/admin/Settings.vue'),
+        meta: { title: 'admin.settings' },
+      },
+      {
+        path: 'admin/files',
+        name: 'AdminFiles',
+        component: () => import('@/views/admin/FileManager.vue'),
+        meta: { title: 'admin.fileManager' },
+      },
+      {
+        path: 'admin/special',
+        name: 'AdminSpecial',
+        component: () => import('@/views/admin/SpecialPage.vue'),
+        meta: { title: 'admin.specialPages' },
+      },
+      {
+        path: 'admin/db',
+        name: 'AdminDb',
+        component: () => import('@/views/admin/DbPage.vue'),
+        meta: { title: 'admin.database' },
+      },
+      {
+        path: 'admin/lov',
+        name: 'AdminLov',
+        component: () => import('@/views/admin/LovPage.vue'),
+        meta: { title: 'admin.lov' },
+      },
+      {
+        path: 'admin/widgets',
+        name: 'AdminWidgets',
+        component: () => import('@/views/admin/WidgetsPage.vue'),
+        meta: { title: 'admin.widgets' },
+      },
+      {
+        path: 'admin/notify-send',
+        name: 'AdminNotifySend',
+        component: () => import('@/views/admin/NotifySendPage.vue'),
+        meta: { title: 'admin.notifySend' },
+      },
+      {
+        // 模型：复用通用实体页，固定实体路径（H-06）
+        path: 'admin/model',
+        name: 'AdminModel',
+        component: () => import('@/views/dynamic/DynamicPage.vue'),
+        meta: { title: 'admin.model', entityType: '/Cube/ModelTable' },
+      },
+      {
+        // 定时作业：复用通用实体页（H-06）
+        path: 'admin/jobs',
+        name: 'AdminJobs',
+        component: () => import('@/views/dynamic/DynamicPage.vue'),
+        meta: { title: 'admin.jobs', entityType: '/Cube/CronJob' },
       },
       {
         path: ':type+',
         name: 'DynamicPage',
         component: () => import('@/views/dynamic/DynamicPage.vue'),
-        meta: { title: '动态页面' },
+        meta: { title: 'nav.dynamicPage' },
       },
     ],
   },
@@ -77,7 +161,7 @@ const routes: RouteRecordRaw[] = [
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
     component: () => import('@/views/error/404.vue'),
-    meta: { title: '页面不存在' },
+    meta: { title: 'status.notFoundTitle' },
   },
 ];
 
@@ -94,7 +178,7 @@ router.beforeEach((to) => {
 
 router.afterEach((to) => {
   const title = (to.meta.title as string) || '';
-  document.title = title ? `${title} - 魔方` : '魔方';
+  document.title = title ? t('common.pageTitle', t(title)) : t('common.appShort');
 });
 
 export default router;

@@ -1,77 +1,124 @@
 <template>
   <div class="profile-page">
     <n-spin :show="loading">
-      <n-card title="个人资料" class="profile-card">
-        <template #header-extra>
-          <n-space>
-            <n-button @click="router.push('/home')">返回首页</n-button>
-            <n-button type="primary" :loading="saving" @click="save">保存</n-button>
-          </n-space>
-        </template>
+      <div class="profile-shell">
+        <aside class="profile-side">
+          <n-card class="identity-card">
+            <div class="identity-head">
+              <n-avatar round :size="64" :src="form.avatar || undefined">
+                {{ (form.displayName || form.name || 'U').charAt(0) }}
+              </n-avatar>
+              <div class="identity-text">
+                <div class="identity-name">{{ form.displayName || form.name || '-' }}</div>
+                <div class="identity-account">@{{ form.name || '-' }}</div>
+                <div class="identity-tags">
+                  <n-tag size="small" :bordered="false">{{ form.roleName || t('account.role') }}</n-tag>
+                  <n-tag size="small" :type="info?.online ? 'success' : 'default'" :bordered="false">
+                    {{ info?.online ? t('nav.online') : t('nav.offline') }}
+                  </n-tag>
+                </div>
+              </div>
+            </div>
 
-        <n-alert v-if="error" type="error" class="profile-alert" :bordered="false">{{ error }}</n-alert>
+            <dl class="identity-stats">
+              <div>
+                <dt>{{ t('account.logins') }}</dt>
+                <dd>{{ info?.logins ?? '-' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('account.lastLogin') }}</dt>
+                <dd>{{ info?.lastLogin || '-' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('account.lastIP') }}</dt>
+                <dd class="mono">{{ info?.lastLoginIP || '-' }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('account.registerTime') }}</dt>
+                <dd>{{ registerText }}</dd>
+              </div>
+            </dl>
 
-        <div class="avatar-block">
-          <n-avatar round :size="72" :src="form.avatar || undefined">
-            {{ (form.displayName || form.name || 'U').charAt(0) }}
-          </n-avatar>
-          <div class="avatar-actions">
-            <n-input v-model:value="form.avatar" placeholder="头像地址" clearable style="width: 320px; max-width: 100%" />
-            <n-button :loading="uploading" @click="chooseAvatar">上传头像</n-button>
-            <input ref="avatarInput" type="file" accept="image/*" class="hidden-input" @change="onAvatarFile" />
-          </div>
-        </div>
+            <div class="identity-actions">
+              <n-button type="primary" secondary block @click="router.push('/account/security')">
+                {{ t('account.securityTitle') }}
+              </n-button>
+              <n-button block @click="router.push('/home')">{{ t('common.backHome') }}</n-button>
+            </div>
+          </n-card>
+        </aside>
 
-        <n-form :model="form" label-placement="top">
-          <n-grid :cols="'1 s:2'" :x-gap="16" responsive="screen">
-            <n-gi>
-              <n-form-item label="用户名">
-                <n-input :value="form.name" disabled />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="角色">
-                <n-input :value="form.roleName || '-'" disabled />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="昵称">
-                <n-input v-model:value="form.displayName" clearable />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="性别">
-                <n-select v-model:value="form.sex" :options="sexOptions" />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="邮箱">
-                <n-input v-model:value="form.mail" placeholder="请输入邮箱" clearable />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="手机">
-                <n-input v-model:value="form.mobile" placeholder="请输入手机号" clearable />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="生日">
-                <n-date-picker v-model:value="birthdayTimestamp" type="date" clearable style="width: 100%" />
-              </n-form-item>
-            </n-gi>
-            <n-gi>
-              <n-form-item label="注册时间">
-                <n-input :value="form.registerTime || '-'" disabled />
-              </n-form-item>
-            </n-gi>
-            <n-gi :span="2">
-              <n-form-item label="备注">
-                <n-input v-model:value="form.remark" type="textarea" :autosize="{ minRows: 2 }" clearable />
-              </n-form-item>
-            </n-gi>
-          </n-grid>
-        </n-form>
-      </n-card>
+        <section class="profile-main">
+          <n-card :title="t('account.profileTitle')" class="profile-card">
+            <template #header-extra>
+              <n-button type="primary" :loading="saving" @click="save">{{ t('account.save') }}</n-button>
+            </template>
+
+            <n-alert v-if="error" type="error" class="profile-alert" :bordered="false">{{ error }}</n-alert>
+
+            <div class="avatar-block">
+              <n-avatar round :size="72" :src="form.avatar || undefined">
+                {{ (form.displayName || form.name || 'U').charAt(0) }}
+              </n-avatar>
+              <div class="avatar-actions">
+                <n-input v-model:value="form.avatar" :placeholder="t('account.avatarUrl')" clearable style="width: 320px; max-width: 100%" />
+                <n-button :loading="uploading" @click="chooseAvatar">{{ t('account.uploadAvatar') }}</n-button>
+                <input ref="avatarInput" type="file" accept="image/*" class="hidden-input" @change="onAvatarFile" />
+              </div>
+            </div>
+
+            <n-form :model="form" label-placement="top">
+              <n-grid :cols="'1 s:2'" :x-gap="16" responsive="screen">
+                <n-gi>
+                  <n-form-item :label="t('login.username')">
+                    <n-input :value="form.name" disabled />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('nav.role')">
+                    <n-input :value="form.roleName || '-'" disabled />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('account.nickname')">
+                    <n-input v-model:value="form.displayName" clearable />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('account.gender')">
+                    <n-select v-model:value="form.sex" :options="sexOptions" />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('login.email')">
+                    <n-input v-model:value="form.mail" :placeholder="t('account.emailPlaceholder')" clearable />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('account.mobile')">
+                    <n-input v-model:value="form.mobile" :placeholder="t('account.mobilePlaceholder')" clearable />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('account.birthday')">
+                    <n-date-picker v-model:value="birthdayTimestamp" type="date" clearable style="width: 100%" />
+                  </n-form-item>
+                </n-gi>
+                <n-gi>
+                  <n-form-item :label="t('account.registerTime')">
+                    <n-input :value="form.registerTime || '-'" disabled />
+                  </n-form-item>
+                </n-gi>
+                <n-gi :span="2">
+                  <n-form-item :label="t('account.remark')">
+                    <n-input v-model:value="form.remark" type="textarea" :autosize="{ minRows: 2 }" clearable />
+                  </n-form-item>
+                </n-gi>
+              </n-grid>
+            </n-form>
+          </n-card>
+        </section>
+      </div>
     </n-spin>
   </div>
 </template>
@@ -83,6 +130,7 @@ import { useMessage } from 'naive-ui';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { useUserStore } from '@/stores/user';
+import { t } from '@/utils/i18n';
 
 const router = useRouter();
 const message = useMessage();
@@ -92,11 +140,16 @@ const saving = ref(false);
 const uploading = ref(false);
 const error = ref('');
 const avatarInput = ref<HTMLInputElement | null>(null);
+const info = ref<UserInfo | null>(null);
+const registerText = computed(() => {
+  const value = String(info.value?.registerTime ?? '');
+  return !value || value.startsWith('0001') ? '-' : value;
+});
 
 const sexOptions = [
-  { label: '未知', value: 0 },
-  { label: '男', value: 1 },
-  { label: '女', value: 2 },
+  { label: t('account.unknown'), value: 0 },
+  { label: t('account.male'), value: 1 },
+  { label: t('account.female'), value: 2 },
 ];
 
 const form = reactive({
@@ -130,18 +183,19 @@ const birthdayTimestamp = computed({
   },
 });
 
-function applyUser(info: UserInfo | null | undefined) {
-  if (!info) return;
-  form.name = info.name ?? '';
-  form.displayName = info.displayName ?? '';
-  form.roleName = info.roleName ?? '';
-  form.sex = Number(info.sex ?? 0) || 0;
-  form.mail = info.mail ?? '';
-  form.mobile = info.mobile ?? '';
-  form.birthday = info.birthday && !info.birthday.startsWith('0001') ? String(info.birthday).slice(0, 10) : '';
-  form.avatar = info.avatar ?? '';
-  form.remark = info.remark ?? '';
-  form.registerTime = info.registerTime && !info.registerTime.startsWith('0001') ? String(info.registerTime) : '';
+function applyUser(data: UserInfo | null | undefined) {
+  info.value = data ?? null;
+  if (!data) return;
+  form.name = data.name ?? '';
+  form.displayName = data.displayName ?? '';
+  form.roleName = data.roleName ?? '';
+  form.sex = Number(data.sex ?? 0) || 0;
+  form.mail = data.mail ?? '';
+  form.mobile = data.mobile ?? '';
+  form.birthday = data.birthday && !data.birthday.startsWith('0001') ? String(data.birthday).slice(0, 10) : '';
+  form.avatar = data.avatar ?? '';
+  form.remark = data.remark ?? '';
+  form.registerTime = data.registerTime && !data.registerTime.startsWith('0001') ? String(data.registerTime) : '';
 }
 
 async function load() {
@@ -151,7 +205,7 @@ async function load() {
     const res = await cubeApi.user.profile();
     applyUser(res.data);
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '资料加载失败';
+    error.value = ex instanceof Error ? ex.message : t('account.loadFailed');
   } finally {
     loading.value = false;
   }
@@ -170,17 +224,17 @@ async function onAvatarFile(event: Event) {
   try {
     const res = await cubeApi.page.uploadFile('/Admin/User', file, {
       id: Number(userStore.userInfo?.id ?? 0),
-      title: '头像',
+      title: t('account.avatar'),
     });
     const path = res.data?.filePath;
     if (path) {
       form.avatar = String(path);
-      message.success('头像已上传，保存后生效');
+      message.success(t('account.avatarUploaded'));
     } else {
-      message.error(res.message || '上传失败');
+      message.error(res.message || t('common.uploadFailed'));
     }
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '上传失败');
+    message.error(ex instanceof Error ? ex.message : t('common.uploadFailed'));
   } finally {
     uploading.value = false;
   }
@@ -201,14 +255,14 @@ async function save() {
       remark: form.remark || null,
     });
     if (res.code !== 0) {
-      error.value = res.message || '保存失败';
+      error.value = res.message || t('common.saveFailed');
       return;
     }
-    message.success('资料已保存');
+    message.success(t('account.saved'));
     await userStore.fetchUserInfo();
     applyUser(res.data);
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '保存失败';
+    error.value = ex instanceof Error ? ex.message : t('common.saveFailed');
   } finally {
     saving.value = false;
   }
@@ -221,26 +275,118 @@ onMounted(load);
 .profile-page {
   padding: 0 16px 16px;
 }
-.profile-card {
-  max-width: 960px;
+
+.profile-shell {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 16px;
+  max-width: 1080px;
   margin: 0 auto;
+  align-items: start;
 }
+
+.identity-head {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.identity-text {
+  min-width: 0;
+}
+
+.identity-name {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity-account {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--n-text-color-3);
+}
+
+.identity-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.identity-stats {
+  margin: 18px 0 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.identity-stats div {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--n-action-color, #fafafc);
+  min-width: 0;
+}
+
+.identity-stats dt {
+  font-size: 12px;
+  color: var(--n-text-color-3);
+}
+
+.identity-stats dd {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.identity-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.profile-card {
+  min-height: 100%;
+}
+
 .profile-alert {
   margin-bottom: 12px;
 }
+
+.mono {
+  font-family: var(--font-mono);
+}
+
 .avatar-block {
   display: flex;
   align-items: center;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px dashed var(--n-border-color, #efeff5);
 }
+
 .avatar-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
+
 .hidden-input {
   display: none;
 }
+
+@media (max-width: 860px) {
+  .profile-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>
+
+

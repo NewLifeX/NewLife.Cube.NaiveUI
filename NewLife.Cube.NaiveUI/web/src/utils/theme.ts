@@ -6,6 +6,9 @@
  */
 const STORAGE_KEY = 'cube.naive.theme';
 
+/** 主题模式：浅色 / 深色 / 跟随系统 */
+export type ThemeMode = 'light' | 'dark' | 'auto';
+
 function storage(): Storage | null {
   try {
     return typeof window !== 'undefined' ? window.localStorage : null;
@@ -14,14 +17,8 @@ function storage(): Storage | null {
   }
 }
 
-/** 读取主题偏好；缺省跟随系统 */
-export function loadDarkMode(): boolean {
-  const store = storage();
-  if (store) {
-    const saved = store.getItem(STORAGE_KEY);
-    if (saved === 'dark') return true;
-    if (saved === 'light') return false;
-  }
+/** 系统是否深色 */
+export function systemPrefersDark(): boolean {
   try {
     return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   } catch {
@@ -29,15 +26,42 @@ export function loadDarkMode(): boolean {
   }
 }
 
-/** 保存主题偏好 */
-export function saveDarkMode(dark: boolean): void {
+/** 读取主题模式；缺省跟随系统 */
+export function loadThemeMode(): ThemeMode {
+  const store = storage();
+  if (store) {
+    const saved = store.getItem(STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light' || saved === 'auto') return saved;
+  }
+  return 'auto';
+}
+
+/** 保存主题模式 */
+export function saveThemeMode(mode: ThemeMode): void {
   const store = storage();
   if (!store) return;
   try {
-    store.setItem(STORAGE_KEY, dark ? 'dark' : 'light');
+    store.setItem(STORAGE_KEY, mode);
   } catch {
     /* ignore */
   }
+}
+
+/** 主题模式 → 是否深色 */
+export function resolveDarkMode(mode: ThemeMode): boolean {
+  if (mode === 'dark') return true;
+  if (mode === 'light') return false;
+  return systemPrefersDark();
+}
+
+/** 读取主题偏好；缺省跟随系统 */
+export function loadDarkMode(): boolean {
+  return resolveDarkMode(loadThemeMode());
+}
+
+/** 保存主题偏好 */
+export function saveDarkMode(dark: boolean): void {
+  saveThemeMode(dark ? 'dark' : 'light');
 }
 
 /**

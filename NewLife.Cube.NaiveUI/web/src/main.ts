@@ -1,12 +1,32 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import naive, { darkTheme } from 'naive-ui';
+import { extractTokenFromHash } from '@newlifex/cube';
 import App from './App.vue';
 import router from './router';
+import cubeApi from '@/api';
 import { applyDarkMode, loadDarkMode } from '@/utils/theme';
 import { buildLoginLocation, isAuthPath } from '@/utils/redirect';
+import { applyDocumentLanguage } from '@/utils/language';
+import { currentLanguage } from '@/utils/i18n';
+import '@/styles/index.css';
+// 注册内置字段/工具栏渲染器（C-13）
+import '@/utils/renderers';
 
 applyDarkMode(loadDarkMode());
+applyDocumentLanguage(currentLanguage.value);
+
+// SSO 回跳：后端成功登录后重定向到 `/#token=xxx`，提取并写入令牌后清理地址
+const hashToken = extractTokenFromHash();
+if (hashToken) {
+  cubeApi.tokenManager.setToken(hashToken);
+  try {
+    const clean = window.location.pathname + window.location.search;
+    window.history.replaceState(null, '', clean);
+  } catch {
+    /* 地址清理失败不影响登录态 */
+  }
+}
 
 const app = createApp(App);
 

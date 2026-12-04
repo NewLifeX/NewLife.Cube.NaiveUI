@@ -11,8 +11,8 @@ test.afterAll(async () => {
   await ctx.dispose();
 });
 
-const configPages = [
-  { path: '/School/TestConfig', name: '测试配置' },
+/** 单对象配置页（ConfigController，无列表，仅字段表单） */
+const configPages: { path: string; name: string }[] = [
   { path: '/Admin/Cube', name: '魔方设置' },
   { path: '/Admin/Core', name: '核心设置' },
   { path: '/Admin/Star', name: '星尘设置' },
@@ -32,30 +32,42 @@ test.describe('配置页加载与保存', () => {
     });
   }
 
-  test('测试配置：修改、保存、重置与还原', async ({ page }) => {
-    const before = await (await ctx.get('/api/School/TestConfig')).json();
-    const original = before.data.rpcPort as number;
-    const next = original === 1882 ? 1889 : 1882;
+  /**
+   * 原演示配置页 /School/TestConfig 随薄宿主移除，改用后端真实单对象配置 /Admin/XCode。
+   * 说明：/Admin/SmsConfig 与 /Admin/MailConfig 是配置实体（EntityController，列表 + 配置行），
+   * 不是 ConfigController 单对象页；单对象页仅 Cube/Core/Star/Sys/XCode。取最安全的慢 SQL 阈值做读写校验。
+   * 字段名依据 /api/Admin/XCode/meta：TraceSQLTime（慢SQL阈值（毫秒））。
+   */
+  test('XCode 配置：修改、保存、重置与还原', async ({ page }) => {
+    const before = await (await ctx.get('/api/Admin/XCode')).json();
+    const original = before.data.traceSQLTime as number;
+    const next = original === 1500 ? 1600 : 1500;
 
     try {
-      await page.goto('/School/TestConfig');
-      const input = page.getByPlaceholder('请输入RPC服务端口').first();
+      await page.goto('/Admin/XCode');
+      const input = page.getByPlaceholder('请输入慢SQL阈值（毫秒）').first();
+      await expect(input).toHaveValue(String(original));
+
       await input.fill(String(next));
       await page.getByRole('button', { name: '保存' }).click();
-      await expectMessage(page, '保存成功');
+      await expectMessage(page, '配置已保存');
 
-      const after = await (await ctx.get('/api/School/TestConfig')).json();
-      expect(after.data.rpcPort).toBe(next);
+      const after = await (await ctx.get('/api/Admin/XCode')).json();
+      expect(after.data.traceSQLTime).toBe(next);
 
-      // 重置只丢弃未保存修改
+      // 重置只丢弃未保存修改，回到已保存的值
       await input.fill(String(original));
-      await page.getByRole('button', { name: '重置' }).click();
+      await page.locator('.config-card').getByRole('button', { name: '重置' }).click();
+      const dialog = page.locator('.n-dialog');
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: '重置' }).click();
       await expect(input).toHaveValue(String(next));
     } finally {
-      const current = await (await ctx.get('/api/School/TestConfig')).json();
-      if (current.data.rpcPort !== original) {
-        current.data.rpcPort = original;
-        await ctx.put('/api/School/TestConfig', { data: current.data });
+      const current = await (await ctx.get('/api/Admin/XCode')).json();
+      if (current.data.traceSQLTime !== original) {
+        current.data.traceSQLTime = original;
+        const put = await ctx.put('/api/Admin/XCode', { data: current.data });
+        expect(put.ok(), `PUT /api/Admin/XCode HTTP ${put.status()}`).toBeTruthy();
       }
     }
   });

@@ -1,9 +1,9 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   apiDelete,
+  apiGet,
   apiList,
-  createClass,
-  createStudent,
+  createParameter,
   expectMessage,
   openAddModal,
   resetSearch,
@@ -15,42 +15,47 @@ import {
 } from './helpers';
 
 let ctx: APIRequestContext;
-let classEntity: { id: number; name: string };
-const createdStudentIds: number[] = [];
+const createdIds: number[] = [];
 
 test.beforeAll(async ({ playwright, baseURL }) => {
   ctx = await playwright.request.newContext({ baseURL, storageState: '.auth/admin.json' });
-  classEntity = await createClass(ctx, uniqueName('E2E班级'));
 });
 
 test.afterAll(async () => {
-  for (const id of createdStudentIds) await apiDelete(ctx, `/api/School/Student/${id}`);
-  if (classEntity?.id) await apiDelete(ctx, `/api/School/Class/${classEntity.id}`);
+  for (const id of createdIds) await apiDelete(ctx, `/api/Admin/Parameter/${id}`);
   await ctx.dispose();
 });
 
-test.describe('学生实体完整操作', () => {
+/**
+ * 原演示实体学生 /School/Student 随薄宿主移除，这里改用后端真实存在的字典参数 /Admin/Parameter。
+ * 覆盖列表表头、新增落库、必填校验、搜索/空状态/重置、编辑、详情、图表切换、分页、批量删除与删除。
+ * 字段名依据 /api/Admin/Parameter/meta：Name（必填）、Category、Value、Kind（必填枚举）、Ex1/Ex2/Ex3（必填数值）。
+ */
+test.describe('字典参数实体完整操作', () => {
   test('列表加载：表头与操作列正确', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     const headers = page.locator('.n-data-table-th');
     await expect(headers.filter({ hasText: '编号' })).toBeVisible();
     await expect(headers.filter({ hasText: '名称' })).toBeVisible();
-    await expect(headers.filter({ hasText: '性别' })).toBeVisible();
+    await expect(headers.filter({ hasText: '类别' })).toBeVisible();
+    await expect(headers.filter({ hasText: '数值' })).toBeVisible();
+    await expect(headers.filter({ hasText: '种类' })).toBeVisible();
+    await expect(headers.filter({ hasText: '启用' })).toBeVisible();
     await expect(headers.filter({ hasText: /^操作$/ })).toBeVisible();
   });
 
   test('新增：界面提交后落库并可搜索到', async ({ page }) => {
-    const name = uniqueName('E2E学生新增');
-    await page.goto('/School/Student');
+    const name = uniqueName('E2E参数新增');
+    const category = uniqueName('E2E类别');
+    await page.goto('/Admin/Parameter');
     const modal = await openAddModal(page);
     await modal.getByPlaceholder('请输入名称').fill(name);
-    await selectModalOption(page, '请选择班级', classEntity.name);
-    await selectModalOption(page, '请选择性别', '男');
-    await modal.getByPlaceholder('请输入年龄').fill('20');
-    await modal.getByPlaceholder('请输入体重').fill('65.5');
-    await modal.getByPlaceholder('请输入存款').fill('888.88');
-    await modal.getByPlaceholder('请输入手机').fill('13800138000');
-    await modal.getByPlaceholder('请输入地址').fill('E2E地址');
+    await modal.getByPlaceholder('请输入类别').fill(category);
+    await modal.getByPlaceholder('请输入数值').fill('123');
+    await selectModalOption(page, '请选择种类', '普通');
+    await modal.getByPlaceholder('请输入扩展1').fill('7');
+    await modal.getByPlaceholder('请输入扩展2').fill('8.5');
+    await modal.getByPlaceholder('请输入扩展3').fill('9.25');
     await submitModal(page);
     await expectMessage(page, '新增成功');
 
@@ -58,37 +63,41 @@ test.describe('学生实体完整操作', () => {
     await expect(tableRows(page).filter({ hasText: name })).toHaveCount(1);
 
     // 后端落库校验
-    const list = await apiList(ctx, '/api/School/Student', { q: name });
+    const list = await apiList(ctx, '/api/Admin/Parameter', { q: name });
     expect(list.page.totalCount).toBe(1);
     const row = list.data[0];
-    createdStudentIds.push(row.id);
+    createdIds.push(row.id);
     expect(row.name).toBe(name);
-    expect(row.sex).toBe(1);
-    expect(row.age).toBe(20);
-    expect(row.classId).toBe(classEntity.id);
+    expect(row.category).toBe(category);
+    expect(row.value).toBe('123');
+    expect(row.kind).toBe(0);
+    // 扩展字段不在列表投影中，按主键读取详情校验
+    const entity = await apiGet(ctx, `/api/Admin/Parameter/${row.id}`);
+    expect(entity.ex1).toBe(7);
   });
 
   test('表单校验：必填为空时拦截提交', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     await openAddModal(page);
     await submitModal(page);
     const alert = page.locator('.n-modal .n-alert');
     await expect(alert).toBeVisible();
-    await expect(alert).toContainText('性别不能为空');
-    await expect(alert).toContainText('年龄不能为空');
-    await expect(alert).toContainText('体重不能为空');
-    await expect(alert).toContainText('存款不能为空');
+    await expect(alert).toContainText('名称不能为空');
+    await expect(alert).toContainText('种类不能为空');
+    await expect(alert).toContainText('扩展1不能为空');
+    await expect(alert).toContainText('扩展2不能为空');
+    await expect(alert).toContainText('扩展3不能为空');
     // 弹窗未关闭，取消后回到列表
     await page.locator('.n-modal .n-card__footer').getByRole('button', { name: '取消' }).click();
     await expect(page.locator('.n-modal')).toBeHidden();
   });
 
   test('搜索与空状态：无匹配显示暂无数据，重置恢复', async ({ page }) => {
-    const name = uniqueName('E2E学生搜索');
-    const row = await createStudent(ctx, name, classEntity.id);
-    createdStudentIds.push(row.id);
+    const name = uniqueName('E2E参数搜索');
+    const row = await createParameter(ctx, name);
+    createdIds.push(row.id);
 
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     await searchKeyword(page, name);
     await expect(tableRows(page)).toHaveCount(1);
     await expect(page.getByText(name)).toBeVisible();
@@ -101,12 +110,12 @@ test.describe('学生实体完整操作', () => {
   });
 
   test('编辑：修改名称后落库更新', async ({ page }) => {
-    const name = uniqueName('E2E学生编辑');
-    const newName = uniqueName('E2E学生已编辑');
-    const row = await createStudent(ctx, name, classEntity.id);
-    createdStudentIds.push(row.id);
+    const name = uniqueName('E2E参数编辑');
+    const newName = uniqueName('E2E参数已编辑');
+    const row = await createParameter(ctx, name);
+    createdIds.push(row.id);
 
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     await searchKeyword(page, name);
     const dataRow = tableRows(page).filter({ hasText: name }).first();
     await dataRow.getByRole('button', { name: '编辑' }).click();
@@ -117,42 +126,45 @@ test.describe('学生实体完整操作', () => {
 
     await searchKeyword(page, newName);
     await expect(tableRows(page).filter({ hasText: newName })).toHaveCount(1);
-    const list = await apiList(ctx, '/api/School/Student', { q: newName });
+    const list = await apiList(ctx, '/api/Admin/Parameter', { q: newName });
     expect(list.data.some((item: { id: number; name: string }) => item.id === row.id && item.name === newName)).toBe(true);
   });
 
   test('详情：弹窗展示字段值', async ({ page }) => {
-    const name = uniqueName('E2E学生详情');
-    const row = await createStudent(ctx, name, classEntity.id);
-    createdStudentIds.push(row.id);
+    const name = uniqueName('E2E参数详情');
+    const category = uniqueName('E2E详情类别');
+    const row = await createParameter(ctx, name, category);
+    createdIds.push(row.id);
 
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     await searchKeyword(page, name);
     await tableRows(page).filter({ hasText: name }).first().getByRole('button', { name: '详情' }).click();
     const modal = page.locator('.n-modal').filter({ has: page.locator('.n-card-header__main', { hasText: '详情' }) });
     await expect(modal).toBeVisible();
     await expect(modal).toContainText(name);
-    await expect(modal).toContainText('男');
+    await expect(modal).toContainText(category);
     await modal.locator('.n-card-header__close').click();
     await expect(modal).toBeHidden();
   });
 
   test('图表切换：图表与表格视图可来回切换', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     await page.getByRole('button', { name: '图表' }).click();
     await page.getByRole('button', { name: '表格' }).click();
     await expect(page.locator('.n-data-table')).toBeVisible();
   });
 
   test('分页：数据超过一页时可翻页', async ({ page }) => {
+    const prefix = uniqueName('E2E参数分页');
     for (let i = 0; i < 21; i++) {
-      const row = await createStudent(ctx, uniqueName(`E2E分页${i}`), classEntity.id);
-      createdStudentIds.push(row.id);
+      const row = await createParameter(ctx, `${prefix}_${i}`);
+      createdIds.push(row.id);
     }
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
+    await searchKeyword(page, prefix);
     await expect(page.locator('.n-pagination')).toBeVisible();
-    const prefix = await page.locator('.n-pagination-prefix').textContent();
-    expect(prefix).toContain('共');
+    const prefixText = await page.locator('.n-pagination-prefix').textContent();
+    expect(prefixText).toContain('共');
 
     await page.locator('.n-pagination-item--button').last().click();
     await expect(page.locator('.n-pagination-item--active')).toHaveText('2');
@@ -160,36 +172,36 @@ test.describe('学生实体完整操作', () => {
   });
 
   test('批量删除：勾选多条后删除', async ({ page }) => {
-    const a = await createStudent(ctx, uniqueName('E2E批量A'), classEntity.id);
-    const b = await createStudent(ctx, uniqueName('E2E批量B'), classEntity.id);
-    createdStudentIds.push(a.id, b.id);
+    const a = await createParameter(ctx, uniqueName('E2E参数批A'));
+    const b = await createParameter(ctx, uniqueName('E2E参数批B'));
+    createdIds.push(a.id, b.id);
 
-    await page.goto('/School/Student');
-    await searchKeyword(page, 'E2E批量');
-    const rows = tableRows(page).filter({ hasText: 'E2E批量' });
+    await page.goto('/Admin/Parameter');
+    await searchKeyword(page, 'E2E参数批');
+    const rows = tableRows(page).filter({ hasText: 'E2E参数批' });
     await expect(rows).toHaveCount(2);
     for (const row of await rows.all()) {
       await row.locator('.n-checkbox').click();
     }
-    await page.getByRole('button', { name: '批量删除' }).click();
+    await page.getByRole('button', { name: '批量删除' }).first().click();
     await page.locator('.n-dialog').getByRole('button', { name: '删除' }).click();
-    await expectMessage(page, '批量删除成功');
-    await expect(tableRows(page).filter({ hasText: 'E2E批量' })).toHaveCount(0);
+    await expectMessage(page, '操作成功');
+    await expect(tableRows(page).filter({ hasText: 'E2E参数批' })).toHaveCount(0);
   });
 
   test('删除：确认后记录消失', async ({ page }) => {
-    const name = uniqueName('E2E学生删除');
-    const row = await createStudent(ctx, name, classEntity.id);
-    createdStudentIds.push(row.id);
+    const name = uniqueName('E2E参数删除');
+    const row = await createParameter(ctx, name);
+    createdIds.push(row.id);
 
-    await page.goto('/School/Student');
+    await page.goto('/Admin/Parameter');
     await searchKeyword(page, name);
     await tableRows(page).filter({ hasText: name }).first().getByRole('button', { name: '删除' }).click();
     await page.locator('.n-popover').getByRole('button', { name: '删除' }).click();
     await expectMessage(page, '删除成功');
     await expect(tableRows(page).filter({ hasText: name })).toHaveCount(0);
 
-    const list = await apiList(ctx, '/api/School/Student', { q: name });
+    const list = await apiList(ctx, '/api/Admin/Parameter', { q: name });
     expect(list.page.totalCount).toBe(0);
   });
 });

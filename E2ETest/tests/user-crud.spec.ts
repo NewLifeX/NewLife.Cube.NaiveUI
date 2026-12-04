@@ -41,8 +41,6 @@ test.describe('系统用户完整操作', () => {
     await expect(alert).toBeVisible();
     await expect(alert).toContainText('名称不能为空');
     await expect(alert).toContainText('性别不能为空');
-    await expect(alert).toContainText('登录次数不能为空');
-    await expect(alert).toContainText('在线时间不能为空');
     await page.locator('.n-modal .n-card__footer').getByRole('button', { name: '取消' }).click();
   });
 
@@ -58,11 +56,6 @@ test.describe('系统用户完整操作', () => {
     await modal.getByPlaceholder('请输入昵称').fill(displayName);
     await selectModalOption(page, '请选择性别', '男');
     await selectModalOption(page, '请选择角色', '普通用户');
-    await modal.getByPlaceholder('请输入登录次数').fill('0');
-    const spanInputs = modal.locator('.field-timespan input');
-    await spanInputs.nth(0).fill('0');
-    await spanInputs.nth(1).fill('0');
-    await spanInputs.nth(2).fill('0');
     await submitModal(page);
     await expectMessage(page, '新增成功');
 

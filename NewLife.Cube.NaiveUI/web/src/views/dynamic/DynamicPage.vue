@@ -1,9 +1,23 @@
 <template>
   <div class="dynamic-page">
-    <n-spin v-if="initializing" class="page-loading" size="large" description="页面加载中..." />
+    <n-spin v-if="initializing" class="page-loading" size="large" :description="t('common.pageLoading')" />
 
-    <!-- 元数据不可用：友好降级，避免白屏 -->
-    <n-result v-else-if="metaError" status="warning" title="页面暂不支持" :description="metaError" />
+    <!-- 元数据不可用：友好降级，避免白屏（H-07） -->
+    <n-card v-else-if="metaError" class="unsupported-card">
+      <n-result status="warning" :title="t('status.unsupportedTitle')" :description="metaError">
+        <template #footer>
+          <n-space justify="center">
+            <n-button type="primary" @click="router.back()">{{ t('common.backPrev') }}</n-button>
+            <n-button @click="copyAddress">{{ t('status.copyAddress') }}</n-button>
+            <n-button quaternary @click="router.push('/home')">{{ t('common.backHome') }}</n-button>
+          </n-space>
+        </template>
+      </n-result>
+      <n-alert type="info" :bordered="false" class="unsupported-tip">
+        {{ t('status.unsupportedDesc') }}
+        <span class="inline-code">{{ typePath }}</span>
+      </n-alert>
+    </n-card>
 
     <template v-else>
       <!-- 配置页：ConfigController，无列表，仅字段表单 -->
@@ -13,23 +27,31 @@
           <n-form :model="configData" label-placement="top">
             <n-grid :cols="'1 s:2'" :x-gap="16" responsive="screen">
               <n-gi v-for="field in configFields" :key="field.name" :span="isWideField(field) ? 2 : 1">
-                <n-form-item :label="field.displayName || field.name">
+                <n-form-item
+                  :label="field.displayName || field.name"
+                  :required="isRequired(field)"
+                  :validation-status="formErrors[field.name] ? 'error' : undefined"
+                  :feedback="formErrors[field.name]"
+                >
                   <FieldInput
                     :field="field"
                     :value="configData[formKeyOf(field, configData)]"
-                    :disabled="!canEdit"
+                    :disabled="!canEdit || field.readOnly === true"
                     :upload-type="typePath"
                     @update:value="(v: any) => (configData[formKeyOf(field, configData)] = v)"
                   />
+                  <div v-if="field.description && field.description !== (field.displayName || field.name)" class="field-description">
+                    {{ field.description }}
+                  </div>
                 </n-form-item>
               </n-gi>
             </n-grid>
           </n-form>
           <n-space v-if="canEdit">
-            <n-button type="primary" :loading="configSaving" @click="saveConfig">保存</n-button>
-            <n-button :loading="configLoading" @click="loadConfigData">重置</n-button>
+            <n-button type="primary" :loading="configSaving" @click="saveConfig">{{ t('common.save') }}</n-button>
+            <n-button :loading="configLoading" @click="requestResetConfig">{{ t('common.reset') }}</n-button>
           </n-space>
-          <n-alert v-else type="info" :bordered="false">当前账号没有修改权限</n-alert>
+          <n-alert v-else type="info" :bordered="false">{{ t('common.noEditPermission') }}</n-alert>
         </n-spin>
       </n-card>
 
@@ -40,6 +62,7 @@
           :model="searchForm"
           :fields="searchFields"
           :loading="loading"
+          :storage-key="typePath"
           @search="handleSearch"
           @reset="handleReset"
         />
@@ -56,17 +79,17 @@
               class="chart-item"
             />
           </div>
-          <n-empty v-else description="暂无图表" />
+          <n-empty v-else :description="t('list.noChart')" />
         </n-card>
 
-        <!-- 工具栏 -->
+        <!-- 工具栏（C-05）：按权限位显隐，无权限按钮不渲染 -->
         <div class="toolbar">
           <n-space wrap>
             <n-button v-if="showAdd" type="primary" @click="openAdd">
               <template #icon>
                 <n-icon><AddOutline /></n-icon>
               </template>
-              新增
+              {{ t('common.add') }}
             </n-button>
             <n-button
               v-if="showDelete && selectable"
@@ -77,17 +100,33 @@
               <template #icon>
                 <n-icon><TrashOutline /></n-icon>
               </template>
-              批量删除
+              {{ t('list.batchDelete') }}
             </n-button>
+            <n-tooltip v-if="showDelete && !isReadOnly" :disabled="activeSearchCount > 0">
+              <template #trigger>
+                <n-button type="error" tertiary :disabled="activeSearchCount === 0" @click="openDeleteAll">
+                  <template #icon>
+                    <n-icon><TrashOutline /></n-icon>
+                  </template>
+                  {{ t('list.deleteAll') }}
+                </n-button>
+              </template>
+              {{ t('list.deleteAllNoConditions') }}
+            </n-tooltip>
             <n-button @click="refresh">
               <template #icon>
                 <n-icon><RefreshOutline /></n-icon>
               </template>
-              刷新
+              {{ t('common.refresh') }}
             </n-button>
-            <n-button @click="toggleView">
-              {{ viewMode === 'table' ? '图表' : '表格' }}
-            </n-button>
+            <n-button-group>
+              <n-button :type="viewMode === 'table' ? 'primary' : 'default'" size="small" @click="viewMode = 'table'">
+                {{ t('list.viewTable') }}
+              </n-button>
+              <n-button :type="viewMode === 'chart' ? 'primary' : 'default'" size="small" @click="toggleView">
+                {{ t('list.viewChart') }}
+              </n-button>
+            </n-button-group>
             <ColumnSetting
               v-if="allListFields.length"
               v-model="columnPrefs"
@@ -99,7 +138,7 @@
                 <template #icon>
                   <n-icon><ConstructOutline /></n-icon>
                 </template>
-                高级
+                {{ t('list.advanced') }}
               </n-button>
             </n-dropdown>
           </n-space>
@@ -119,21 +158,41 @@
                 <template #icon>
                   <n-icon><DownloadOutline /></n-icon>
                 </template>
-                导出
+                {{ t('common.export') }}
               </n-button>
             </n-dropdown>
             <n-button v-if="showImport" @click="chooseImport">
               <template #icon>
                 <n-icon><CloudUploadOutline /></n-icon>
               </template>
-              导入
+              {{ t('common.import') }}
             </n-button>
-            <input ref="importInput" type="file" class="hidden-input" @change="onImportFile" />
+            <input ref="importInput" type="file" class="hidden-input" accept=".xlsx,.xls,.csv,.json,.zip" @change="onImportFile" />
             <input ref="actionInput" type="file" class="hidden-input" @change="onActionFile" />
           </n-space>
         </div>
 
-        <!-- 数据表格 -->
+        <!-- 批量条（C-10）：选中后出现，展示数量与主键，并提供批量启用/停用与自定义批量操作 -->
+        <n-alert v-if="selectedKeys.length" class="batch-bar" type="info" :bordered="false">
+          <div class="batch-inner">
+            <n-tag type="success" size="small" :bordered="false">{{ t('common.selected', selectedKeys.length) }}</n-tag>
+            <span class="caption muted">{{ t('list.selectedKeys', selectedKeysText) }}</span>
+            <n-space v-if="enableField" :size="4">
+              <n-button size="tiny" @click="batchSetEnable(true)">{{ t('list.batchEnable') }}</n-button>
+              <n-button size="tiny" @click="batchSetEnable(false)">{{ t('list.batchDisable') }}</n-button>
+            </n-space>
+            <n-space v-if="batchToolbar.length" :size="4">
+              <n-button v-for="item in batchToolbar" :key="item.name" size="tiny" @click="runToolbarItem(item)">
+                {{ item.displayName || item.name }}
+              </n-button>
+            </n-space>
+            <span class="batch-spacer" />
+            <n-button v-if="showDelete" size="tiny" type="error" @click="handleBatchDelete">{{ t('list.batchDelete') }}</n-button>
+            <n-button size="tiny" text @click="selectedKeys = []">{{ t('list.cancelSelection') }}</n-button>
+          </div>
+        </n-alert>
+
+        <!-- 数据表格（C-03）：行底色 / 彩色文字 / 虚拟列 / 横向滚动 / 固定操作列 -->
         <n-data-table
           v-show="viewMode === 'table'"
           size="small"
@@ -146,22 +205,14 @@
           :scroll-x="tableScrollX"
           :indent="16"
           :remote="true"
+          :summary="showFooter && summarySource ? summaryRow : undefined"
+          summary-placement="bottom"
           @update:checked-row-keys="onSelect"
           @update:sorter="onSorterChange"
           @update:page="onPageChange"
           @update:page-size="onPageSizeChange"
           :row-props="rowProps"
         />
-
-        <!-- 统计行 -->
-        <div v-if="showFooter && statData" class="stat-row">
-          <n-space wrap>
-            <span class="stat-title">合计</span>
-            <span v-for="field in displayFields" :key="field.name" class="stat-item">
-              <template v-if="statValue(field) !== ''">{{ field.displayName || field.name }}：{{ statValue(field) }}</template>
-            </span>
-          </n-space>
-        </div>
       </template>
     </template>
 
@@ -169,46 +220,57 @@
     <n-modal
       v-model:show="formVisible"
       preset="card"
-      :title="isEdit ? '编辑' : '新增'"
-      style="width: 760px; max-width: 96vw"
+      class="cube-form-modal"
+      :title="isEdit ? t('common.edit') : t('common.add')"
+      style="width: min(1040px, 92vw)"
       :mask-closable="false"
+      :close-on-esc="false"
+      :closable="false"
     >
       <n-alert v-if="formError" type="error" class="page-alert" :bordered="false">{{ formError }}</n-alert>
       <n-form :model="formData" label-placement="top">
         <template v-for="group in formGroups" :key="group.category">
           <n-divider v-if="groups.length > 1" title-placement="left">{{ group.category }}</n-divider>
-          <n-grid :cols="'1 s:2'" :x-gap="16" responsive="screen">
-            <n-gi v-for="field in group.fields" :key="field.name" :span="isWideField(field) ? 2 : 1">
-              <n-form-item
-                :label="field.displayName || field.name"
-                :required="isRequired(field)"
-                :validation-status="formErrors[field.name] ? 'error' : undefined"
-                :feedback="formErrors[field.name]"
-              >
-                <FieldInput
-                  :field="field"
-                  :value="formData[formKeyOf(field, formData)]"
-                  :upload-type="typePath"
-                  :record-id="isEdit ? formRecordId : undefined"
-                  :parent-value="parentValueOf(field)"
-                  @update:value="(v: any) => (formData[formKeyOf(field, formData)] = v)"
-                />
-                <div v-if="field.description && field.description !== (field.displayName || field.name)" class="field-description">{{ field.description }}</div>
-              </n-form-item>
-            </n-gi>
-          </n-grid>
+          <div class="form-grid">
+            <n-form-item
+              v-for="field in group.fields"
+              :key="field.name"
+              class="form-grid-item"
+              :class="{ wide: isWideField(field) }"
+              :label="field.displayName || field.name"
+              :required="isRequired(field)"
+              :validation-status="formErrors[field.name] ? 'error' : undefined"
+              :feedback="formErrors[field.name]"
+            >
+              <FieldInput
+                :field="field"
+                :value="formData[formKeyOf(field, formData)]"
+                :disabled="field.readOnly === true"
+                :upload-type="typePath"
+                :record-id="isEdit ? formRecordId : undefined"
+                :parent-value="parentValueOf(field)"
+                @update:value="(v: any) => (formData[formKeyOf(field, formData)] = v)"
+              />
+              <div v-if="field.description && field.description !== (field.displayName || field.name)" class="field-description">{{ field.description }}</div>
+            </n-form-item>
+          </div>
         </template>
       </n-form>
       <template #footer>
-        <n-space justify="end">
-          <n-button @click="formVisible = false">取消</n-button>
-          <n-button type="primary" :loading="formLoading" @click="submitForm">{{ isEdit ? '保存' : '新增' }}</n-button>
-        </n-space>
+        <div class="form-footer">
+          <span class="required-hint">{{ t('common.requiredHint') }}</span>
+          <n-space justify="end">
+            <n-button @click="requestCloseForm">{{ t('common.cancel') }}</n-button>
+            <n-button type="primary" :loading="formLoading" @click="submitForm">
+              {{ isEdit ? t('common.save') : t('common.add') }}
+            </n-button>
+          </n-space>
+        </div>
       </template>
     </n-modal>
 
     <!-- 详情弹窗 -->
-    <n-modal v-model:show="detailVisible" preset="card" title="详情" style="width: 720px; max-width: 96vw">
+    <n-modal v-model:show="detailVisible" preset="card" :title="t('common.detail')" style="width: 720px; max-width: 96vw">
       <n-descriptions :column="1" bordered size="small">
         <n-descriptions-item v-for="field in detailFields" :key="field.name" :label="field.displayName || field.name">
           <a v-if="detailLink(field)" :href="detailLink(field)!.href" :target="detailLink(field)!.target">
@@ -219,27 +281,66 @@
       </n-descriptions>
       <template #footer>
         <n-space justify="end">
-          <n-button @click="detailVisible = false">关闭</n-button>
+          <n-button @click="detailVisible = false">{{ t('common.close') }}</n-button>
         </n-space>
       </template>
     </n-modal>
+
+    <!-- 删除全部（C-08）：展示查询条件与预计行数，输入确认文本 -->
+    <n-modal v-model:show="deleteAllVisible" preset="card" :title="t('list.deleteAllTitle')" style="width: 560px; max-width: 96vw">
+      <n-space vertical :size="12">
+        <n-alert type="error" :bordered="false">{{ t('list.deleteAllConfirm') }}</n-alert>
+        <div class="condition-box">
+          <div class="caption muted">{{ t('list.conditions') }}</div>
+          <div v-for="line in deleteAllConditions" :key="line" class="mono condition-line">{{ line }}</div>
+        </div>
+        <div class="caption muted">{{ t('list.rows', pagination.total) }}</div>
+        <n-input v-model:value="deleteAllText" :placeholder="t('list.deleteAllPlaceholder')" clearable />
+        <div class="caption muted">{{ t('list.deleteAllHint') }}</div>
+      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="deleteAllVisible = false">{{ t('common.cancel') }}</n-button>
+          <n-button
+            type="error"
+            :disabled="deleteAllText.trim() !== deleteAllKeyword"
+            :loading="deleteAllLoading"
+            @click="confirmDeleteAll"
+          >
+            {{ t('list.deleteAll') }}
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 导入结果（C-07）：汇总 + 失败明细 + 失败行 CSV -->
+    <ImportResultDialog
+      v-model:show="importResultVisible"
+      :ok="importResult.ok"
+      :message="importResult.message"
+      :report="importResult.report"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, h, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, h, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type VNodeChild } from 'vue';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   NButton,
   NIcon,
   NPopconfirm,
   NSpace,
+  NTag,
   useDialog,
   useMessage,
   type DataTableColumns,
   type DataTableRowKey,
   type PaginationProps,
 } from 'naive-ui';
+
+/** 统计行结构（与 naive DataTable summary 的 SummaryRowData 对齐） */
+type SummaryRowData = Record<string, { value?: VNodeChild; colSpan?: number; rowSpan?: number }>;
 import {
   AddOutline,
   ConstructOutline,
@@ -267,6 +368,7 @@ import cubeApi from '@/api';
 import { useUserStore } from '@/stores/user';
 import ColumnSetting from '@/components/ColumnSetting.vue';
 import FieldInput from '@/components/FieldInput.vue';
+import ImportResultDialog from '@/components/ImportResultDialog.vue';
 import SearchBar from '@/components/SearchBar.vue';
 import { registerAiFillTarget } from '@/utils/aiFormBridge';
 import { resetAiPageContext, setAiPageContext } from '@/utils/aiContext';
@@ -290,14 +392,26 @@ import {
 import { resolveIconComponent } from '@/utils/icons';
 import { findModelKey, readRowId } from '@/utils/modelField';
 import { applyColumnPrefs, loadColumnPrefs, saveColumnPrefs, type ColumnPrefs } from '@/utils/prefs';
-import { buildSearchParams } from '@/utils/search';
+import {
+  buildSearchParams,
+  countActiveSearch,
+  hasActiveSearch,
+  summarizeSearch,
+} from '@/utils/search';
+import { resolveCellClass, resolveRowClass, virtualHeader } from '@/utils/rowStyle';
+import { buildLocalStat } from '@/utils/stat';
+import { resolveCellRenderer, resolveToolbarRenderer } from '@/utils/renderers';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
+import { readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
+import { t } from '@/utils/i18n';
 
 const route = useRoute();
+const router = useRouter();
 const userStore = useUserStore();
 const message = useMessage();
 const dialog = useDialog();
-const typePath = computed(() => '/' + ((route.params.type as string[]) || []).join('/'));
+// 固定实体路由（如 /admin/model → /Cube/ModelTable）通过 meta.entityType 指定
+const typePath = computed(() => (route.meta.entityType as string | undefined) || '/' + ((route.params.type as string[]) || []).join('/'));
 
 // ── 页面状态（PageLogic 驱动） ──
 const state = reactive<PageState>({
@@ -350,6 +464,13 @@ const configData = reactive<Record<string, unknown>>({});
 const configLoading = ref(false);
 const configSaving = ref(false);
 const configError = ref('');
+let configSnapshot = '';
+
+// ── 删除全部（C-08）──
+const deleteAllVisible = ref(false);
+const deleteAllText = ref('');
+const deleteAllLoading = ref(false);
+const deleteAllConditions = ref<string[]>([]);
 
 // ── 表格 ──
 const tableData = ref<Record<string, unknown>[]>([]);
@@ -368,7 +489,7 @@ const paginationObject = computed<PaginationProps>(() => ({
   showSizePicker: true,
   pageSizes: [10, 20, 50, 100],
   showQuickJumper: true,
-  prefix: () => `共 ${pagination.total} 条`,
+  prefix: () => t('common.total', pagination.total),
 }));
 const viewMode = ref<'table' | 'chart'>('table');
 
@@ -376,6 +497,8 @@ const viewMode = ref<'table' | 'chart'>('table');
 const searchForm = reactive<Record<string, unknown>>({});
 const searchFields = computed(() => state.searchFields.map((item) => item.field));
 const showSearch = computed(() => state.pageSetting?.enableNavbar !== false);
+const activeSearchCount = computed(() => countActiveSearch(searchFields.value, searchForm));
+const deleteAllKeyword = computed(() => t('list.deleteAllPlaceholder'));
 
 // ── 表单 ──
 const formVisible = ref(false);
@@ -385,6 +508,47 @@ const formError = ref('');
 const formData = reactive<Record<string, unknown>>({});
 const formErrors = reactive<Record<string, string>>({});
 const formRecordId = ref<string | number | undefined>();
+let formSnapshot = '';
+const formDirty = computed(() => formVisible.value && JSON.stringify(formData) !== formSnapshot);
+const configDirty = computed(() => configMode.value && JSON.stringify(configData) !== configSnapshot);
+let allowLeave = false;
+
+function snapshotForm() {
+  formSnapshot = JSON.stringify(formData);
+}
+
+/** 关闭表单前确认未保存修改（D-04） */
+function requestCloseForm() {
+  if (!formDirty.value) {
+    formVisible.value = false;
+    return;
+  }
+  dialog.warning({
+    title: t('list.unsavedTitle'),
+    content: t('list.unsavedMessage'),
+    positiveText: t('list.leave'),
+    negativeText: t('list.stay'),
+    onPositiveClick: () => {
+      formVisible.value = false;
+      formSnapshot = '';
+    },
+  });
+}
+
+/** 配置页重置前确认未保存修改 */
+function requestResetConfig() {
+  if (!configDirty.value) {
+    void loadConfigData();
+    return;
+  }
+  dialog.warning({
+    title: t('list.unsavedTitle'),
+    content: t('list.unsavedMessage'),
+    positiveText: t('common.reset'),
+    negativeText: t('list.stay'),
+    onPositiveClick: () => void loadConfigData(),
+  });
+}
 
 const formFields = computed(() => {
   const mappings = isEdit.value ? state.editFields : state.addFields;
@@ -396,7 +560,7 @@ const groups = computed(() => {
   const map = new Map<string, DataField[]>();
   for (const field of formFields.value) {
     if (!isFieldVisible(field, formData)) continue;
-    const category = field.category || '基本信息';
+    const category = field.category || t('common.basicInfo');
     if (!map.has(category)) map.set(category, []);
     map.get(category)!.push(field);
   }
@@ -429,14 +593,23 @@ const showExport = computed(() => state.canExport && state.pageSetting?.enableTo
 const showImport = computed(() => state.canImport && state.pageSetting?.enableToolbar !== false);
 const showFooter = computed(() => state.pageSetting?.enableFooter !== false);
 const selectable = computed(() => state.pageSetting?.enableSelect !== false);
-const customToolbar = computed(() => (state.toolbar ?? []).filter((item) => item.kind !== 'custom'));
+const allToolbar = computed(() => state.toolbar ?? []);
+const customToolbar = computed(() => allToolbar.value);
+const batchToolbar = computed(() =>
+  allToolbar.value.filter((item) => (item.include ?? []).some((name) => name.toLowerCase() === 'keys')),
+);
+const selectedKeysText = computed(() => selectedKeys.value.slice(0, 10).join('、') + (selectedKeys.value.length > 10 ? '…' : ''));
+/** 列表含布尔 Enable 字段时提供批量启用/停用 */
+const enableField = computed(() =>
+  allListFields.value.find((field) => ['enable', 'enabled', 'isenabled'].includes((field.name ?? '').toLowerCase())),
+);
 const exportFormats = EXPORT_FORMATS;
 const exportOptions = computed(() => exportFormats.map((format) => ({ label: format.label, key: format.key })));
 const developOptions = [
-  { label: '备份数据', key: 'Backup' },
-  { label: '备份并导出', key: 'BackupAndExport' },
-  { label: '还原备份', key: 'Restore' },
-  { label: '清空数据表', key: 'Clear' },
+  { label: t('list.backup'), key: 'Backup' },
+  { label: t('list.backupExport'), key: 'BackupAndExport' },
+  { label: t('list.restore'), key: 'Restore' },
+  { label: t('list.clearTable'), key: 'Clear' },
 ];
 
 /** 字段在模型里的读写键：映射字段落到关联键，并兼容 camelCase/PascalCase */
@@ -484,6 +657,7 @@ async function loadServerColumnPrefs() {
       hidden: Array.isArray(data.hidden) ? data.hidden.map(String) : [],
       order: Array.isArray(data.order) ? data.order.map(String) : [],
     };
+    if (Array.isArray(data.fixed)) prefs.fixed = data.fixed.map(String);
     columnPrefs.value = prefs;
     saveColumnPrefs(typePath.value, prefs);
   } catch {
@@ -495,6 +669,11 @@ const displayFields = computed(() =>
   applyColumnPrefs(allListFields.value, columnPrefs.value).filter((field) => field.visible !== false),
 );
 
+/** 后端未返回 stat 时用当前页数据兜底汇总（C-11） */
+const summarySource = computed<Record<string, unknown> | null>(
+  () => statData.value ?? buildLocalStat(displayFields.value, tableData.value, state.pkField),
+);
+
 function onColumnPrefsChange(prefs: ColumnPrefs) {
   columnPrefs.value = prefs;
   saveColumnPrefs(typePath.value, prefs);
@@ -504,22 +683,27 @@ function onColumnPrefsChange(prefs: ColumnPrefs) {
 
 // ── 表格列 ──
 const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
-  const list: DataTableColumns<Record<string, unknown>> = displayFields.value.map((field) => ({
-    title: field.header || field.displayName || field.name,
-    key: field.name,
-    width: resolveColumnWidth(field),
-    align: resolveColumnAlign(field),
-    ellipsis: { tooltip: true },
-    sorter: true,
-    fixed: field.fixed as any,
-    render: (row: Record<string, unknown>) => cellRender(field, row),
-  }));
+  const list: DataTableColumns<Record<string, unknown>> = displayFields.value.map((field) => {
+    const label = field.header || field.displayName || field.name;
+    return {
+      title: virtualHeader(field, label, t('list.virtual')),
+      key: field.name,
+      width: resolveColumnWidth(field),
+      align: resolveColumnAlign(field),
+      ellipsis: { tooltip: true },
+      sorter: field.virtual !== true,
+      fixed: (field.fixed as any) ?? (columnPrefs.value.fixed?.some((name) => name.toLowerCase() === field.name.toLowerCase()) ? 'left' : undefined),
+      className: field.virtual ? 'cell-virtual' : undefined,
+      render: (row: Record<string, unknown>) => cellRender(field, row),
+    };
+  });
   if (selectable.value) list.unshift({ type: 'selection' });
   list.push({
-    title: '操作',
+    title: t('common.actions'),
     key: 'operations',
-    width: 180,
+    width: 190,
     align: 'left',
+    fixed: 'right',
     render: (row: Record<string, unknown>) => renderActions(row),
   });
   return list;
@@ -538,16 +722,25 @@ const rowKeyName = computed(() => {
 // NaiveUI 的 row-key 只接受函数；按行实际返回的 Id 键名取主键
 const rowKey = (row: Record<string, unknown>) => (row[rowKeyName.value] as string | number) ?? '';
 
-// ── 单元格渲染 ──
+// ── 单元格渲染（C-03 / C-13）──
 function cellRender(field: DataField, record: Record<string, unknown>) {
   const value = rawFieldValue(record, field);
+  const semantic = resolveCellClass(field, record);
+
+  // 自定义渲染器（字段 view 或 preset renderer）
+  const renderer = resolveCellRenderer(field.view);
+  if (renderer) {
+    const rendered = renderer({ field, record, value });
+    if (rendered !== null && rendered !== undefined && rendered !== '') return rendered;
+  }
+
   const link = resolveFieldLink(field, record);
   if (link) {
     if (field.dataAction) {
       return h(
         'a',
         {
-          class: 'cell-link',
+          class: ['cell-link', semantic],
           href: link.href,
           onClick: (event: Event) => {
             event.preventDefault();
@@ -559,16 +752,26 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
     }
     return h(
       'a',
-      { class: 'cell-link', href: link.href, target: link.target, rel: link.target === '_blank' ? 'noopener noreferrer' : undefined },
+      {
+        class: ['cell-link', semantic],
+        href: link.href,
+        target: link.target,
+        rel: link.target === '_blank' ? 'noopener noreferrer' : undefined,
+      },
       link.text || link.href,
     );
   }
 
   if (isImageField(field) && value) {
-    return h('img', { class: 'cell-image', src: String(value), alt: '' });
+    return h('img', {
+      class: 'cell-image',
+      src: String(value),
+      alt: '',
+      style: { maxWidth: '28px', maxHeight: '28px', width: '28px', height: '28px', objectFit: 'cover', borderRadius: '50%' },
+    });
   }
   if (isFileField(field) && value) {
-    return h('a', { class: 'cell-link', href: String(value), target: '_blank', rel: 'noopener noreferrer' }, '下载');
+    return h('a', { class: ['cell-link', semantic], href: String(value), target: '_blank', rel: 'noopener noreferrer' }, t('common.download'));
   }
   if (isColorField(field) && value) {
     return h('span', { class: 'cell-color-wrap' }, [
@@ -582,9 +785,13 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
   }
   const text = formatFieldValue(field, value);
   if (field.dataSource && Object.keys(field.dataSource).length > 0 && text) {
-    return h('span', { class: 'cell-dict' }, text);
+    return h('span', { class: ['cell-dict', semantic] }, text);
   }
-  return h('span', text);
+  if (field.typeName === 'Boolean' || field.typeName === 'bool') {
+    const truthy = value === true || value === 'true' || value === 1 || value === '1';
+    return h(NTag, { size: 'small', bordered: false, type: truthy ? 'success' : 'default' }, { default: () => text || t('common.no') });
+  }
+  return h('span', { class: semantic }, text);
 }
 
 function renderActions(row: Record<string, unknown>) {
@@ -592,7 +799,7 @@ function renderActions(row: Record<string, unknown>) {
     h(
       NButton,
       { text: true, size: 'tiny', type: 'primary', onClick: () => void openDetail(row) },
-      { default: () => '详情' },
+      { default: () => t('common.detail') },
     ),
   ];
   if (showEdit.value) {
@@ -600,7 +807,7 @@ function renderActions(row: Record<string, unknown>) {
       h(
         NButton,
         { text: true, size: 'tiny', onClick: () => openEdit(row) },
-        { default: () => '编辑' },
+        { default: () => t('common.edit') },
       ),
     );
   }
@@ -608,10 +815,10 @@ function renderActions(row: Record<string, unknown>) {
     actions.push(
       h(
         NPopconfirm,
-        { positiveText: '删除', negativeText: '取消', onPositiveClick: () => void handleDelete(row) },
+        { positiveText: t('common.delete'), negativeText: t('common.cancel'), onPositiveClick: () => void handleDelete(row) },
         {
-          trigger: () => h(NButton, { text: true, size: 'tiny', type: 'error' }, { default: () => '删除' }),
-          default: () => '确认删除该记录？',
+          trigger: () => h(NButton, { text: true, size: 'tiny', type: 'error' }, { default: () => t('common.delete') }),
+          default: () => t('list.confirmDelete'),
         },
       ),
     );
@@ -620,10 +827,10 @@ function renderActions(row: Record<string, unknown>) {
     actions.push(
       h(
         NPopconfirm,
-        { positiveText: '恢复', negativeText: '取消', onPositiveClick: () => void handleRestore(row) },
+        { positiveText: t('common.recover'), negativeText: t('common.cancel'), onPositiveClick: () => void handleRestore(row) },
         {
-          trigger: () => h(NButton, { text: true, size: 'tiny' }, { default: () => '恢复' }),
-          default: () => '确认恢复该记录？',
+          trigger: () => h(NButton, { text: true, size: 'tiny' }, { default: () => t('common.recover') }),
+          default: () => t('list.confirmRecover'),
         },
       ),
     );
@@ -632,12 +839,12 @@ function renderActions(row: Record<string, unknown>) {
 }
 
 // ── 数据加载 ──
-async function loadMeta() {
+async function loadMeta(refresh = false) {
   initializing.value = true;
   metaError.value = '';
   configMode.value = false;
   try {
-    const page = await cubeApi.page.getPage(typePath.value);
+    const page = await cubeApi.page.getPage(typePath.value, { refresh });
     const meta = (page.data ?? {}) as Record<string, any>;
     const rawAdd = meta.addForm ?? meta.fields?.form?.addForm;
     const rawEdit = meta.editForm ?? meta.fields?.form?.editForm;
@@ -646,7 +853,7 @@ async function loadMeta() {
     if (isConfig) {
       configMode.value = true;
       configFields.value = rawEdit?.length ? rawEdit : rawAdd ?? [];
-      configTitle.value = meta.entity?.displayName || meta.entity?.name || '系统配置';
+      configTitle.value = meta.entity?.displayName || meta.entity?.name || t('admin.sysConfig');
       // 配置页没有 pageSetting，用菜单权限位判断是否可编辑（无任何权限配置时默认允许）
       const perms = userStore.getMenuPermission(typePath.value);
       const isSystem = !!userStore.userInfo?.isSystemAdmin;
@@ -656,7 +863,7 @@ async function loadMeta() {
       return;
     }
     if (!Array.isArray(meta.list)) {
-      metaError.value = '页面元数据不完整，当前皮肤暂不支持该页面';
+      metaError.value = t('list.metaIncomplete');
       return;
     }
 
@@ -674,7 +881,7 @@ async function loadMeta() {
     await loadChartData();
     await loadData();
   } catch (ex) {
-    metaError.value = ex instanceof Error ? `页面元数据加载失败：${ex.message}` : '页面元数据加载失败，当前皮肤可能暂不支持该页面';
+    metaError.value = ex instanceof Error ? t('list.metaLoadFailed', ex.message) : t('list.metaLoadFailedHint');
   } finally {
     initializing.value = false;
   }
@@ -696,7 +903,7 @@ async function loadData() {
     tableData.value = [];
     statData.value = null;
     const status = ex?.response?.status;
-    dataError.value = status === 403 ? '没有查看权限' : ex?.message || '数据加载失败';
+    dataError.value = status === 403 ? t('common.noPermission') : ex?.message || t('common.dataLoadFailed');
   } finally {
     loading.value = false;
     // 查询条件随数据刷新同步给 AI 助手，发送对话时编码为后端 _query
@@ -720,20 +927,30 @@ async function loadConfigData() {
     const res = await cubeApi.page.getList(typePath.value, {});
     const data = (res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? res.data : {}) as Record<string, unknown>;
     Object.keys(configData).forEach((key) => delete configData[key]);
+    Object.keys(formErrors).forEach((key) => delete formErrors[key]);
     for (const field of configFields.value) {
       const sourceKey = resolveModelKey(field, data);
       if (sourceKey in data) configData[formKeyOf(field, configData)] = data[sourceKey];
     }
+    configSnapshot = JSON.stringify(configData);
   } catch (ex) {
-    configError.value = ex instanceof Error ? ex.message : '配置加载失败';
+    configError.value = ex instanceof Error ? ex.message : t('list.configLoadFailed');
   } finally {
     configLoading.value = false;
   }
 }
 
 async function saveConfig() {
-  configSaving.value = true;
   configError.value = '';
+  Object.keys(formErrors).forEach((key) => delete formErrors[key]);
+  const errors = validateFields(configFields.value, configData);
+  if (errors.length) {
+    for (const item of errors) formErrors[item.field] = item.message;
+    configError.value = formatFieldErrors(errors);
+    message.warning(configError.value);
+    return;
+  }
+  configSaving.value = true;
   try {
     // 配置页保存同样按映射键提交
     const data: Record<string, unknown> = {};
@@ -742,10 +959,15 @@ async function saveConfig() {
       if (key in configData) data[field.mapField || field.name] = normalizeFieldValue(field, configData[key]);
     }
     await cubeApi.client.put(typePath.value, data);
-    message.success('保存成功');
+    message.success(t('admin.configSaved'));
     await loadConfigData();
   } catch (ex) {
-    configError.value = ex instanceof Error ? ex.message : '保存失败';
+    if (ex instanceof ApiError) {
+      for (const item of ex.fieldErrors ?? []) formErrors[item.field] = item.message;
+      configError.value = ex.message || t('common.failed');
+    } else {
+      configError.value = ex instanceof Error ? ex.message : t('common.failed');
+    }
   } finally {
     configSaving.value = false;
   }
@@ -847,17 +1069,29 @@ function openAdd() {
   isEdit.value = false;
   clearForm();
   formVisible.value = true;
+  snapshotForm();
   setAiPageContext({ page: 'form', mode: 'add', id: 0, query: currentQuery() });
 }
 
-function openEdit(row: Record<string, unknown>) {
+async function openEdit(row: Record<string, unknown>) {
   isEdit.value = true;
   clearForm();
   const id = readRowId(row);
   formRecordId.value = id;
+  // 列表投影可能不包含全部表单字段（如列表未展示的必填扩展字段），优先读取实体详情补全，
+  // 否则编辑弹窗会因缺少必填项而无法保存。
+  let source = row;
+  if (id != null) {
+    try {
+      const detail = await logic.getDetail<Record<string, unknown>>(typePath.value, id);
+      if (detail && typeof detail === 'object') source = { ...row, ...detail };
+    } catch {
+      // 详情接口失败时退回行数据
+    }
+  }
   for (const field of formFields.value) {
-    const sourceKey = resolveModelKey(field, row);
-    const value = field.mapField ? row[sourceKey] ?? row[field.name] : row[sourceKey];
+    const sourceKey = resolveModelKey(field, source);
+    const value = field.mapField ? source[sourceKey] ?? source[field.name] : source[sourceKey];
     if (value !== undefined) formData[formKeyOf(field, formData)] = toFormValue(field, value);
   }
   if (id != null) {
@@ -865,6 +1099,7 @@ function openEdit(row: Record<string, unknown>) {
     formData[pkKey] = id;
   }
   formVisible.value = true;
+  snapshotForm();
   setAiPageContext({ page: 'form', mode: 'edit', id: id ?? 0, query: currentQuery() });
 }
 
@@ -910,16 +1145,16 @@ async function submitForm(): Promise<boolean> {
     const data = buildSubmitData(formFields.value, formData, state.pkField, isEdit.value);
     if (isEdit.value) await logic.update_(typePath.value, data);
     else await logic.add(typePath.value, data);
-    message.success(isEdit.value ? '编辑成功' : '新增成功');
+    message.success(isEdit.value ? t('common.editSuccess') : t('common.addSuccess'));
     formVisible.value = false;
     await loadData();
     return true;
   } catch (ex) {
     if (ex instanceof ApiError) {
       for (const item of ex.fieldErrors ?? []) formErrors[item.field] = item.message;
-      formError.value = ex.message || '操作失败';
+      formError.value = ex.message || t('common.failed');
     } else {
-      formError.value = ex instanceof Error ? ex.message : '操作失败';
+      formError.value = ex instanceof Error ? ex.message : t('common.failed');
     }
     message.error(formError.value);
     return false;
@@ -965,10 +1200,10 @@ async function handleDelete(row: Record<string, unknown>) {
   if (id == null) return;
   try {
     await logic.remove(typePath.value, id);
-    message.success('删除成功');
+    message.success(t('common.deleteSuccess'));
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '删除失败');
+    message.error(ex instanceof Error ? ex.message : t('common.deleteFailed'));
   }
 }
 
@@ -977,41 +1212,118 @@ async function handleRestore(row: Record<string, unknown>) {
   if (id == null) return;
   try {
     await logic.restore(typePath.value, id);
-    message.success('恢复成功');
+    message.success(t('common.recoverSuccess'));
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '恢复失败');
+    message.error(ex instanceof Error ? ex.message : t('common.recoverFailed'));
   }
 }
 
 function handleBatchDelete() {
   if (!selectedKeys.value.length) return;
   dialog.warning({
-    title: '批量删除',
-    content: `确认删除选中的 ${selectedKeys.value.length} 条记录？`,
-    positiveText: '删除',
-    negativeText: '取消',
+    title: t('list.batchDelete'),
+    content: `${t('common.selected', selectedKeys.value.length)} · ${t('common.confirm')}?`,
+    positiveText: t('common.delete'),
+    negativeText: t('common.cancel'),
     onPositiveClick: async () => {
       try {
         await logic.deleteSelect(typePath.value, selectedKeys.value as (string | number)[]);
-        message.success('批量删除成功');
+        message.success(t('common.success'));
         selectedKeys.value = [];
         await loadData();
       } catch (ex) {
-        message.error(ex instanceof Error ? ex.message : '批量删除失败');
+        message.error(ex instanceof Error ? ex.message : t('common.failed'));
       }
     },
   });
 }
 
-// ── 导出 / 导入 ──
-function handleExport(format: string) {
+/** 批量启用/停用：仅当列表存在布尔 Enable 字段 */
+async function batchSetEnable(enable: boolean) {
+  const field = enableField.value;
+  if (!field || !selectedKeys.value.length) return;
+  try {
+    for (const key of selectedKeys.value) {
+      await logic.update_(typePath.value, { [field.name]: enable });
+    }
+    message.success(t('common.success'));
+    selectedKeys.value = [];
+    await loadData();
+  } catch (ex) {
+    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+  }
+}
+
+// ── 删除全部（C-08）──
+function openDeleteAll() {
+  const params = currentQuery();
+  if (!hasActiveSearch(params)) {
+    message.warning(t('list.deleteAllNoConditions'));
+    return;
+  }
+  deleteAllConditions.value = summarizeSearch(params);
+  deleteAllText.value = '';
+  deleteAllVisible.value = true;
+}
+
+async function confirmDeleteAll() {
+  if (deleteAllText.value.trim() !== deleteAllKeyword.value) return;
+  deleteAllLoading.value = true;
+  try {
+    await logic.deleteAll(typePath.value, currentQuery());
+    message.success(t('common.success'));
+    deleteAllVisible.value = false;
+    selectedKeys.value = [];
+    await loadData();
+  } catch (ex) {
+    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+  } finally {
+    deleteAllLoading.value = false;
+  }
+}
+
+// ── 导出 / 导入（C-06 / C-07）──
+const EXPORT_EXT: Record<string, string> = { Excel: 'xlsx', Csv: 'csv', Json: 'json', Xml: 'xml', Zip: 'zip' };
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function handleExport(format: string) {
   if (!format) return;
-  window.open(logic.getExportUrl(typePath.value, format), '_blank');
+  try {
+    // typePath 带前导斜杠，直接传入会拼出协议相对地址（//Admin/User/export），需去掉前导斜杠
+    const url = cubeApi.page.getExportUrl(typePath.value.replace(/^\/+/, ''), format);
+    const res = await cubeApi.client.get(url, { params: currentQuery(), responseType: 'blob' });
+    const payload = res as unknown as { data?: unknown };
+    const blob = res instanceof Blob ? res : payload?.data instanceof Blob ? payload.data : null;
+    if (!blob) throw new Error(t('list.exportFailed', format));
+    const name = `${(state.entity?.displayName || state.entity?.name || 'export').replace(/[\\/:*?"<>|]/g, '_')}_${new Date()
+      .toISOString()
+      .slice(0, 10)}.${EXPORT_EXT[format] ?? 'dat'}`;
+    saveBlob(blob, name);
+    message.success(t('common.success'));
+  } catch (ex) {
+    message.error(t('list.exportFailed', ex instanceof Error ? ex.message : format));
+  }
 }
 
 const importInput = ref<HTMLInputElement | null>(null);
 const actionInput = ref<HTMLInputElement | null>(null);
+const importResultVisible = ref(false);
+const importResult = reactive<{ ok: boolean; message: string; report: ImportReport | null }>({
+  ok: true,
+  message: '',
+  report: null,
+});
 
 function chooseImport() {
   importInput.value?.click();
@@ -1024,10 +1336,19 @@ async function onImportFile(event: Event) {
   if (!file) return;
   try {
     const res = await logic.importFile(typePath.value, file);
-    message.success(res.message || '导入成功');
+    const envelope = readApiEnvelope(res);
+    importResult.ok = true;
+    importResult.message = envelope?.message || res.message || t('list.importSuccess');
+    importResult.report = readImportReport(res);
+    importResultVisible.value = true;
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '导入失败');
+    const response = (ex as { response?: unknown })?.response;
+    const envelope = readApiEnvelope(response) ?? readApiEnvelope(ex);
+    importResult.ok = false;
+    importResult.message = envelope?.message || (ex instanceof Error ? ex.message : '') || t('list.importFailed', file.name);
+    importResult.report = readImportReport(response);
+    importResultVisible.value = true;
   }
 }
 
@@ -1064,15 +1385,38 @@ function runDataAction(field: DataField, record: Record<string, unknown>) {
   return cubeApi.client
     .request({ url: `${typePath.value}/${action}`, method: 'POST', params })
     .then(() => {
-      message.success('操作成功');
+      message.success(t('common.success'));
       return loadData();
     })
-    .catch((ex) => message.error(ex instanceof Error ? ex.message : '操作失败'));
+    .catch((ex) => message.error(ex instanceof Error ? ex.message : t('common.failed')));
 }
 
 function runToolbarItem(item: ToolbarItem) {
   if (item.requiresSelection && !selectedKeys.value.length) {
-    message.warning('请先选择数据');
+    message.warning(t('list.selectFirst'));
+    return;
+  }
+  if (item.kind === 'custom') {
+    const renderer = resolveToolbarRenderer(item.renderer);
+    if (!renderer) {
+      message.warning(`${t('common.failed')}: ${item.renderer || item.name}`);
+      return;
+    }
+    void renderer({
+      item,
+      selectedKeys: selectedKeys.value as Array<string | number>,
+      query: currentQuery(),
+      openUrl: (url, target) => window.open(url, target || item.target || '_blank', 'noopener'),
+      runAction: async (action, params) => {
+        try {
+          await cubeApi.client.request({ url: `${typePath.value}/${action}`, method: 'POST', params });
+          message.success(t('common.success'));
+          await loadData();
+        } catch (ex) {
+          message.error(ex instanceof Error ? ex.message : t('common.failed'));
+        }
+      },
+    });
     return;
   }
   const exec = async () => {
@@ -1097,10 +1441,10 @@ function runToolbarItem(item: ToolbarItem) {
         params: method === 'GET' ? params : undefined,
         data: method === 'GET' ? undefined : params,
       });
-      message.success('操作成功');
+      message.success(t('common.success'));
       await loadData();
     } catch (ex) {
-      message.error(ex instanceof Error ? ex.message : '操作失败');
+      message.error(ex instanceof Error ? ex.message : t('common.failed'));
     }
   };
 
@@ -1108,8 +1452,8 @@ function runToolbarItem(item: ToolbarItem) {
     dialog.warning({
       title: item.displayName || item.name,
       content: item.confirm,
-      positiveText: '确定',
-      negativeText: '取消',
+      positiveText: t('common.confirm'),
+      negativeText: t('common.cancel'),
       onPositiveClick: exec,
     });
   } else {
@@ -1135,10 +1479,10 @@ async function onActionFile(event: Event) {
       data: form,
       headers: { 'Content-Type': 'multipart/form-data' },
     });
-    message.success('上传成功');
+    message.success(t('common.uploaded'));
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '上传失败');
+    message.error(ex instanceof Error ? ex.message : t('common.uploadFailed'));
   }
 }
 
@@ -1147,30 +1491,32 @@ function handleDevelop(key: string) {
   const act = String(key ?? '');
   if (!act) return;
   const labels: Record<string, string> = {
-    Backup: '备份数据',
-    BackupAndExport: '备份并导出',
-    Restore: '还原备份',
-    Clear: '清空数据表',
+    Backup: t('list.backup'),
+    BackupAndExport: t('list.backupExport'),
+    Restore: t('list.restore'),
+    Clear: t('list.clearTable'),
   };
   dialog.warning({
     title: labels[act] ?? act,
-    content: act === 'Clear' ? '将清空当前实体全部数据，且不可恢复，确认继续？' : `确认执行「${labels[act] ?? act}」？`,
-    positiveText: '确定',
-    negativeText: '取消',
+    content: act === 'Clear' ? t('list.clearTableConfirm') : t('list.confirmAction', labels[act] ?? act),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
     onPositiveClick: async () => {
       try {
         const res: any = await cubeApi.client.get(`${typePath.value}/Develop`, { params: { act } });
-        message.success(res.data?.message || '操作成功');
+        message.success(res.data?.message || t('common.success'));
         if (act !== 'Backup') await loadData();
       } catch (ex) {
-        message.error(ex instanceof Error ? ex.message : '操作失败');
+        message.error(ex instanceof Error ? ex.message : t('common.failed'));
       }
     },
   });
 }
 
 function rowProps(row: Record<string, unknown>) {
+  const rowClass = resolveRowClass(row, allListFields.value);
   return {
+    class: rowClass || undefined,
     onDblclick: () => {
       if (state.pageSetting?.enableTableDoubleClick === false) return;
       if (canEdit.value) openEdit(row);
@@ -1180,10 +1526,27 @@ function rowProps(row: Record<string, unknown>) {
 }
 
 function statValue(field: DataField): string {
-  if (!statData.value) return '';
-  const value = rawFieldValue(statData.value, field);
+  if (!summarySource.value) return '';
+  const value = rawFieldValue(summarySource.value, field);
   if (value === null || value === undefined || value === '') return '';
   return formatFieldValue(field, value);
+}
+
+/** 统计行（C-11）：与表格同列格式，首列显示“总计” */
+function summaryRow(): SummaryRowData {
+  const row: SummaryRowData = {};
+  const fields = displayFields.value;
+  const first = fields[0];
+  if (first) row[first.name] = { value: h('span', { class: 'stat-title' }, t('list.statTotal')) };
+  for (const field of fields) {
+    const text = statValue(field);
+    if (!text) continue;
+    const align = resolveColumnAlign(field);
+    const value = field.name === first?.name ? `${t('list.statTotal')} · ${text}` : text;
+    row[field.name] = { value: h('span', { class: align === 'right' ? 'stat-num' : undefined }, value) };
+  }
+  row.operations = { value: '' };
+  return row;
 }
 
 // ── AI 助手上下文与填表桥接 ──
@@ -1217,16 +1580,51 @@ watch(
   },
 );
 
+// ── 未保存确认（D-04）──
+function copyAddress() {
+  void navigator.clipboard?.writeText(window.location.href);
+  message.success(t('common.copied'));
+}
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!formDirty.value && !configDirty.value) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function onLanguageChanged() {
+  void loadMeta(true);
+}
+
+onBeforeRouteLeave((to) => {
+  if (allowLeave || (!formDirty.value && !configDirty.value)) return true;
+  dialog.warning({
+    title: t('list.unsavedTitle'),
+    content: t('list.unsavedMessage'),
+    positiveText: t('list.leave'),
+    negativeText: t('list.stay'),
+    onPositiveClick: () => {
+      allowLeave = true;
+      void router.push(to.fullPath);
+    },
+  });
+  return false;
+});
+
 onMounted(() => {
   unregisterAiFill = registerAiFillTarget(applyAiValues);
   void loadMeta();
   window.addEventListener('resize', onChartResize);
+  window.addEventListener('beforeunload', onBeforeUnload);
+  window.addEventListener('cube:language-changed', onLanguageChanged);
 });
 
 onBeforeUnmount(() => {
   unregisterAiFill?.();
   resetAiPageContext();
   window.removeEventListener('resize', onChartResize);
+  window.removeEventListener('beforeunload', onBeforeUnload);
+  window.removeEventListener('cube:language-changed', onLanguageChanged);
   if (chartTimer) clearTimeout(chartTimer);
   for (const instance of chartInstances.value) instance?.dispose();
 });
@@ -1269,10 +1667,50 @@ onBeforeUnmount(() => {
   height: 360px;
 }
 
-.stat-row {
+.batch-bar {
+  margin-bottom: 12px;
+}
+
+.batch-inner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.batch-spacer {
+  flex: 1;
+}
+
+.condition-box {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-fill);
+}
+
+.condition-line {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+:deep(.stat-num) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+:deep(.stat-title) {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.unsupported-card {
+  margin-top: 16px;
+}
+
+.unsupported-tip {
   margin-top: 12px;
-  font-size: 13px;
-  color: var(--n-text-color-3);
 }
 
 .stat-title {
@@ -1281,9 +1719,45 @@ onBeforeUnmount(() => {
 }
 
 .cell-image {
-  max-width: 48px;
-  max-height: 48px;
+  max-width: 36px;
+  max-height: 36px;
   border-radius: 4px;
+}
+
+:deep(.cell-image) {
+  max-width: 36px;
+  max-height: 36px;
+  border-radius: 4px;
+}
+
+/* 列表密度向设计稿看齐：小号行高、紧致单元格，操作列不换行 */
+.dynamic-page :deep(.n-data-table-td) {
+  padding: 5px 10px;
+}
+
+.dynamic-page :deep(.n-data-table-th) {
+  padding: 7px 10px;
+}
+
+.toolbar {
+  padding: 4px 0 10px;
+}
+
+.toolbar :deep(.n-button) {
+  font-size: 13px;
+}
+
+.dynamic-page :deep(.n-data-table .cell-actions) {
+  white-space: nowrap;
+}
+
+.dynamic-page :deep(.n-data-table__pagination) {
+  overflow-x: auto;
+}
+
+.dynamic-page :deep(.n-pagination) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .cell-color-wrap {

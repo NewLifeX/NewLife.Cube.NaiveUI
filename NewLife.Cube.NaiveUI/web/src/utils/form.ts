@@ -6,6 +6,7 @@
  */
 import type { DataField, FieldError } from '@newlifex/cube';
 import { resolveModelKey, resolveWidget } from '@newlifex/cube';
+import { t } from '@/utils/i18n';
 
 /** 数值类型名（小写） */
 const NUMERIC_TYPES = new Set([
@@ -135,12 +136,12 @@ const URL_PATTERN = /^(https?:\/\/|\/)\S+$/i;
 export function validateFields(fields: DataField[], model: Record<string, unknown>): FieldError[] {
   const errors: FieldError[] = [];
   for (const field of fields) {
-    if (!isFieldVisible(field, model)) continue;
+    if (!isFieldVisible(field, model) || field.readOnly === true) continue;
     const value = fieldFormValue(field, model);
     const label = field.displayName || field.name;
 
     if (isFieldRequired(field, model) && isBlank(value)) {
-      errors.push({ field: field.name, message: `${label}不能为空` });
+      errors.push({ field: field.name, message: t('form.required', label) });
       continue;
     }
     if (isBlank(value)) continue;
@@ -150,25 +151,25 @@ export function validateFields(fields: DataField[], model: Record<string, unknow
     if (type === 'string' && field.length && field.length > 0) {
       const length = Array.isArray(value) ? value.join(',').length : String(value).length;
       if (field.length > 0 && length > field.length) {
-        errors.push({ field: field.name, message: `${label}长度不能超过 ${field.length} 个字符` });
+        errors.push({ field: field.name, message: t('form.maxLength', label, field.length) });
         continue;
       }
     }
     if (widget === 'email' && !MAIL_PATTERN.test(String(value))) {
-      errors.push({ field: field.name, message: `${label}格式不正确` });
+      errors.push({ field: field.name, message: t('form.invalid', label) });
       continue;
     }
     if (widget === 'phone' && !MOBILE_PATTERN.test(String(value))) {
-      errors.push({ field: field.name, message: `${label}格式不正确` });
+      errors.push({ field: field.name, message: t('form.invalid', label) });
       continue;
     }
     if (widget === 'url' && !URL_PATTERN.test(String(value))) {
-      errors.push({ field: field.name, message: `${label}必须是合法网址` });
+      errors.push({ field: field.name, message: t('form.invalidUrl', label) });
       continue;
     }
     if (widget === 'number' || widget === 'mapInput') {
       if (!Number.isFinite(Number(value))) {
-        errors.push({ field: field.name, message: `${label}必须是数字` });
+        errors.push({ field: field.name, message: t('form.notNumber', label) });
         continue;
       }
     }
@@ -176,7 +177,7 @@ export function validateFields(fields: DataField[], model: Record<string, unknow
       try {
         JSON.parse(String(value));
       } catch {
-        errors.push({ field: field.name, message: `${label}必须是合法 JSON` });
+        errors.push({ field: field.name, message: t('form.invalidJson', label) });
       }
     }
   }
@@ -185,5 +186,5 @@ export function validateFields(fields: DataField[], model: Record<string, unknow
 
 /** 校验错误 → 单行提示 */
 export function formatFieldErrors(errors: FieldError[]): string {
-  return errors.map((item) => item.message).join('；');
+  return errors.map((item) => item.message).join(t('common.listSeparator'));
 }

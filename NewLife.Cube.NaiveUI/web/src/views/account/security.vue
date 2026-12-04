@@ -2,127 +2,127 @@
   <div class="security-page">
     <n-spin :show="loading">
       <n-space vertical :size="16">
-        <n-card title="账号安全">
+        <n-card :title="t('account.securityTitle')">
           <n-descriptions :column="2" bordered size="small">
-            <n-descriptions-item label="用户名">{{ profile?.name || '-' }}</n-descriptions-item>
-            <n-descriptions-item label="角色">{{ profile?.roleName || '-' }}</n-descriptions-item>
-            <n-descriptions-item label="邮箱">
-              <span>{{ profile?.mail || '未绑定' }}</span>
+            <n-descriptions-item :label="t('login.username')">{{ profile?.name || '-' }}</n-descriptions-item>
+            <n-descriptions-item :label="t('nav.role')">{{ profile?.roleName || '-' }}</n-descriptions-item>
+            <n-descriptions-item :label="t('login.email')">
+              <span>{{ profile?.mail || t('account.notBound') }}</span>
               <n-tag v-if="profile?.mail" size="small" :type="profile.mailVerified ? 'success' : 'warning'" class="verify-tag">
-                {{ profile.mailVerified ? '已验证' : '未验证' }}
+                {{ profile.mailVerified ? t('account.verified') : t('account.unverified') }}
               </n-tag>
             </n-descriptions-item>
-            <n-descriptions-item label="手机">
-              <span>{{ profile?.mobile || '未绑定' }}</span>
+            <n-descriptions-item :label="t('account.mobile')">
+              <span>{{ profile?.mobile || t('account.notBound') }}</span>
               <n-tag v-if="profile?.mobile" size="small" :type="profile.mobileVerified ? 'success' : 'warning'" class="verify-tag">
-                {{ profile.mobileVerified ? '已验证' : '未验证' }}
+                {{ profile.mobileVerified ? t('account.verified') : t('account.unverified') }}
               </n-tag>
             </n-descriptions-item>
           </n-descriptions>
 
-          <n-divider title-placement="left">验证 / 更换联系方式</n-divider>
+          <n-divider title-placement="left">{{ t('account.verifyContact') }}</n-divider>
           <n-form :model="contactForm" label-placement="left" label-width="auto">
             <n-grid :cols="'1 s:4'" :x-gap="12" responsive="screen">
               <n-gi>
-                <n-form-item label="渠道">
+                <n-form-item :label="t('notify.channel')">
                   <n-select v-model:value="contactForm.channel" :options="channelOptions" />
                 </n-form-item>
               </n-gi>
               <n-gi>
-                <n-form-item label="新账号">
-                  <n-input v-model:value="contactForm.account" placeholder="请输入邮箱或手机号" clearable />
+                <n-form-item :label="t('security.newAccount')">
+                  <n-input v-model:value="contactForm.account" :placeholder="t('account.identifierPlaceholder')" clearable />
                 </n-form-item>
               </n-gi>
               <n-gi>
-                <n-form-item label="验证码">
+                <n-form-item :label="t('login.code')">
                   <n-input-group>
-                    <n-input v-model:value="contactForm.code" placeholder="验证码" clearable />
+                    <n-input v-model:value="contactForm.code" :placeholder="t('login.code')" clearable />
                     <n-button :disabled="contactCountdown > 0" @click="sendContactCode">
-                      {{ contactCountdown > 0 ? `${contactCountdown}s` : '获取验证码' }}
+                      {{ contactCountdown > 0 ? `${contactCountdown}s` : t('login.sendCode') }}
                     </n-button>
                   </n-input-group>
                 </n-form-item>
               </n-gi>
               <n-gi>
                 <n-form-item>
-                  <n-button type="primary" :loading="verifying" @click="verifyContact">提交验证</n-button>
+                  <n-button type="primary" :loading="verifying" @click="verifyContact">{{ t('account.verify') }}</n-button>
                 </n-form-item>
               </n-gi>
             </n-grid>
           </n-form>
         </n-card>
 
-        <n-card title="修改密码">
+        <n-card :title="t('account.changePassword')">
           <n-alert v-if="passwordError" type="error" class="security-alert" :bordered="false">{{ passwordError }}</n-alert>
           <n-form :model="passwordForm" label-placement="top" @submit.prevent="changePassword">
             <n-grid :cols="'1 s:3'" :x-gap="16" responsive="screen">
               <n-gi>
-                <n-form-item label="原密码">
+                <n-form-item :label="t('security.oldPassword')">
                   <n-input
                     v-model:value="passwordForm.oldPassword"
                     type="password"
                     show-password-on="click"
-                    placeholder="SSO 登录可留空"
+                    :placeholder="t('security.ssoHint')"
                   />
                 </n-form-item>
               </n-gi>
               <n-gi>
-                <n-form-item label="新密码">
+                <n-form-item :label="t('security.newPassword')">
                   <n-input v-model:value="passwordForm.newPassword" type="password" show-password-on="click" />
                 </n-form-item>
               </n-gi>
               <n-gi>
-                <n-form-item label="确认新密码">
+                <n-form-item :label="t('security.confirmPassword')">
                   <n-input v-model:value="passwordForm.newPassword2" type="password" show-password-on="click" />
                 </n-form-item>
               </n-gi>
             </n-grid>
-            <n-button type="primary" :loading="changing" @click="changePassword">修改密码</n-button>
+            <n-button type="primary" :loading="changing" @click="changePassword">{{ t('account.changePassword') }}</n-button>
           </n-form>
         </n-card>
 
-        <n-card title="二步验证（MFA）">
+        <n-card :title="t('account.mfaTitle')">
           <n-space vertical>
-            <n-alert v-if="!mfaAvailable" type="info" :bordered="false">站点未开放二步验证</n-alert>
+            <n-alert v-if="!mfaAvailable" type="info" :bordered="false">{{ t('security.mfaUnavailable') }}</n-alert>
             <template v-else>
               <div class="security-row">
-                <span>状态：</span>
-                <n-tag :type="mfaEnabled ? 'success' : 'default'" size="small">{{ mfaEnabled ? '已开启' : '未开启' }}</n-tag>
-                <n-button v-if="!mfaEnabled" type="primary" size="small" @click="startMfaSetup">启用</n-button>
-                <n-button v-else type="error" size="small" @click="openMfaDisable">禁用</n-button>
+                <span>{{ t('common.status') }}：</span>
+                <n-tag :type="mfaEnabled ? 'success' : 'default'" size="small">{{ mfaEnabled ? t('security.enabled') : t('security.disabled') }}</n-tag>
+                <n-button v-if="!mfaEnabled" type="primary" size="small" @click="startMfaSetup">{{ t('common.enable') }}</n-button>
+                <n-button v-else type="error" size="small" @click="openMfaDisable">{{ t('common.disable') }}</n-button>
               </div>
 
-              <n-modal v-model:show="mfaSetupVisible" preset="card" title="启用二步验证" style="width: 520px; max-width: 96vw">
+              <n-modal v-model:show="mfaSetupVisible" preset="card" :title="t('security.enableMfa')" style="width: 520px; max-width: 96vw">
                 <n-alert type="info" :bordered="false" class="security-alert">
-                  使用 Authenticator App 扫描或手动录入密钥后，输入第一个验证码完成启用
+                  {{ t('security.mfaSetupHint') }}
                 </n-alert>
                 <n-descriptions :column="1" bordered size="small">
-                  <n-descriptions-item label="密钥">{{ mfaSecret }}</n-descriptions-item>
-                  <n-descriptions-item label="二维码 URI">{{ mfaQrCodeUri }}</n-descriptions-item>
+                  <n-descriptions-item :label="t('security.secret')">{{ mfaSecret }}</n-descriptions-item>
+                  <n-descriptions-item :label="t('security.qrUri')">{{ mfaQrCodeUri }}</n-descriptions-item>
                 </n-descriptions>
                 <n-form :model="{}" label-placement="top" style="margin-top: 12px">
-                  <n-form-item label="验证码">
-                    <n-input v-model:value="mfaCode" placeholder="请输入 6 位验证码" clearable />
+                  <n-form-item :label="t('login.code')">
+                    <n-input v-model:value="mfaCode" :placeholder="t('security.enterSixCode')" clearable />
                   </n-form-item>
                 </n-form>
                 <template #footer>
                   <n-space justify="end">
-                    <n-button @click="mfaSetupVisible = false">取消</n-button>
-                    <n-button type="primary" :loading="mfaActivating" @click="activateMfa">确认启用</n-button>
+                    <n-button @click="mfaSetupVisible = false">{{ t('common.cancel') }}</n-button>
+                    <n-button type="primary" :loading="mfaActivating" @click="activateMfa">{{ t('security.confirmEnable') }}</n-button>
                   </n-space>
                 </template>
               </n-modal>
 
-              <n-modal v-model:show="mfaDisableVisible" preset="card" title="禁用二步验证" style="width: 420px; max-width: 96vw">
+              <n-modal v-model:show="mfaDisableVisible" preset="card" :title="t('security.disableMfa')" style="width: 420px; max-width: 96vw">
                 <n-form :model="{}" label-placement="top">
-                  <n-form-item label="验证码">
-                    <n-input v-model:value="mfaCode" placeholder="请输入当前验证码" clearable />
+                  <n-form-item :label="t('login.code')">
+                    <n-input v-model:value="mfaCode" :placeholder="t('security.enterCurrentCode')" clearable />
                   </n-form-item>
                 </n-form>
                 <template #footer>
                   <n-space justify="end">
-                    <n-button @click="mfaDisableVisible = false">取消</n-button>
-                    <n-button type="error" :loading="mfaDisabling" @click="disableMfa">确认禁用</n-button>
+                    <n-button @click="mfaDisableVisible = false">{{ t('common.cancel') }}</n-button>
+                    <n-button type="error" :loading="mfaDisabling" @click="disableMfa">{{ t('security.confirmDisable') }}</n-button>
                   </n-space>
                 </template>
               </n-modal>
@@ -130,20 +130,27 @@
           </n-space>
         </n-card>
 
-        <n-card title="第三方账号绑定">
-          <n-empty v-if="!binds?.connects?.length" description="暂无已绑定账号" />
+        <n-card :title="t('account.bindsTitle')">
+          <n-empty v-if="!binds?.connects?.length" :description="t('security.noBinding')" />
           <n-data-table v-else :columns="bindColumns" :data="binds.connects" :pagination="false" size="small" />
           <div v-if="binds?.oAuthItems?.length" class="bind-platforms">
-            <span class="bind-label">可绑定平台：</span>
-            <n-tag v-for="item in binds.oAuthItems" :key="item.name" type="primary" size="small">
+            <span class="bind-label">{{ t('account.availablePlatforms') }}</span>
+            <n-button
+              v-for="item in binds.oAuthItems"
+              :key="item.name"
+              size="small"
+              type="primary"
+              secondary
+              @click="bindPlatform(item.name || '')"
+            >
               {{ item.nickName || item.name }}
-            </n-tag>
+            </n-button>
           </div>
         </n-card>
 
-        <n-card title="注销账号" class="danger-card">
-          <n-alert type="error" :bordered="false">注销账号不可恢复：账号将被禁用，个性化数据将被清空</n-alert>
-          <n-button type="error" style="margin-top: 12px" @click="closeAccount">注销账号</n-button>
+        <n-card :title="t('account.closeTitle')" class="danger-card">
+          <n-alert type="error" :bordered="false">{{ t('security.closeWarning') }}</n-alert>
+          <n-button type="error" style="margin-top: 12px" @click="closeAccount">{{ t('account.closeButton') }}</n-button>
         </n-card>
       </n-space>
     </n-spin>
@@ -157,6 +164,7 @@ import { NButton, NPopconfirm, useDialog, useMessage, type DataTableColumns } fr
 import type { BindsResult, LoginConfig, UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { validatePassword, validatePasswordConfirm } from '@/utils/password';
+import { t } from '@/utils/i18n';
 
 const router = useRouter();
 const message = useMessage();
@@ -172,8 +180,8 @@ const verifying = ref(false);
 let contactTimer: ReturnType<typeof setInterval> | null = null;
 
 const channelOptions = [
-  { label: '邮箱', value: 'mail' },
-  { label: '手机', value: 'sms' },
+  { label: t('login.email'), value: 'mail' },
+  { label: t('account.mobile'), value: 'sms' },
 ];
 
 // 修改密码
@@ -196,11 +204,11 @@ const mfaDisabling = ref(false);
 const binds = ref<BindsResult | null>(null);
 
 const bindColumns: DataTableColumns<Record<string, unknown>> = [
-  { title: '平台', key: 'provider' },
-  { title: '昵称', key: 'nickName' },
-  { title: '绑定时间', key: 'createTime' },
+  { title: t('notify.platform'), key: 'provider' },
+  { title: t('account.nickname'), key: 'nickName' },
+  { title: t('security.bindTime'), key: 'createTime' },
   {
-    title: '操作',
+    title: t('common.actions'),
     key: 'operations',
     width: 90,
     render: (row) =>
@@ -208,8 +216,8 @@ const bindColumns: DataTableColumns<Record<string, unknown>> = [
         NPopconfirm,
         { onPositiveClick: () => void unbind(row) as any },
         {
-          trigger: () => h(NButton, { text: true, size: 'tiny', type: 'error' }, { default: () => '解绑' }),
-          default: () => '确认解绑该第三方账号？',
+          trigger: () => h(NButton, { text: true, size: 'tiny', type: 'error' }, { default: () => t('security.unbind') }),
+          default: () => t('security.unbindConfirm'),
         },
       ),
   },
@@ -230,7 +238,7 @@ async function load() {
     mfaAvailable.value = statusRes?.data?.available ?? config.value?.security?.mfaAvailable ?? false;
     mfaEnabled.value = statusRes?.data?.enabled ?? false;
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '安全信息加载失败');
+    message.error(ex instanceof Error ? ex.message : t('security.loadFailed'));
   } finally {
     loading.value = false;
   }
@@ -238,7 +246,7 @@ async function load() {
 
 async function sendContactCode() {
   if (!contactForm.account) {
-    message.warning('请输入邮箱或手机号');
+    message.warning(t('account.identifierPlaceholder'));
     return;
   }
   try {
@@ -248,10 +256,10 @@ async function sendContactCode() {
       action: 'bind',
     });
     if (res.code !== 0) {
-      message.error(res.message || '发送失败');
+      message.error(res.message || t('common.sendFailed'));
       return;
     }
-    message.success('验证码已发送');
+    message.success(t('common.codeSent'));
     contactCountdown.value = 60;
     if (contactTimer) clearInterval(contactTimer);
     contactTimer = setInterval(() => {
@@ -262,13 +270,13 @@ async function sendContactCode() {
       }
     }, 1000);
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '发送失败');
+    message.error(ex instanceof Error ? ex.message : t('common.sendFailed'));
   }
 }
 
 async function verifyContact() {
   if (!contactForm.account || !contactForm.code) {
-    message.warning('请填写新账号与验证码');
+    message.warning(t('security.fillAccountAndCode'));
     return;
   }
   verifying.value = true;
@@ -279,14 +287,14 @@ async function verifyContact() {
       code: contactForm.code,
     });
     if (res.code !== 0) {
-      message.error(res.message || '验证失败');
+      message.error(res.message || t('common.verifyFailed'));
       return;
     }
-    message.success('联系方式已验证');
+    message.success(t('security.contactVerified'));
     contactForm.code = '';
     await load();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '验证失败');
+    message.error(ex instanceof Error ? ex.message : t('common.verifyFailed'));
   } finally {
     verifying.value = false;
   }
@@ -308,15 +316,15 @@ async function changePassword() {
   try {
     const res = await cubeApi.user.changePassword({ ...passwordForm });
     if (res.code !== 0) {
-      passwordError.value = res.message || '修改失败';
+      passwordError.value = res.message || t('common.updateFailed');
       return;
     }
-    message.success('密码修改成功');
+    message.success(t('security.passwordChanged'));
     passwordForm.oldPassword = '';
     passwordForm.newPassword = '';
     passwordForm.newPassword2 = '';
   } catch (ex) {
-    passwordError.value = ex instanceof Error ? ex.message : '修改失败';
+    passwordError.value = ex instanceof Error ? ex.message : t('common.updateFailed');
   } finally {
     changing.value = false;
   }
@@ -326,7 +334,7 @@ async function startMfaSetup() {
   try {
     const res = await cubeApi.user.mfaSetup();
     if (res.code !== 0 || !res.data) {
-      message.error(res.message || '初始化失败');
+      message.error(res.message || t('security.initFailed'));
       return;
     }
     mfaSecret.value = res.data.secret;
@@ -334,32 +342,32 @@ async function startMfaSetup() {
     mfaCode.value = '';
     mfaSetupVisible.value = true;
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '初始化失败');
+    message.error(ex instanceof Error ? ex.message : t('security.initFailed'));
   }
 }
 
 async function activateMfa() {
   if (!mfaCode.value) {
-    message.warning('请输入验证码');
+    message.warning(t('common.codePlaceholder'));
     return;
   }
   mfaActivating.value = true;
   try {
     const res = await cubeApi.user.mfaActivate(mfaCode.value);
     if (res.code !== 0) {
-      message.error(res.message || '启用失败');
+      message.error(res.message || t('security.enableFailed'));
       return;
     }
     mfaSetupVisible.value = false;
     mfaEnabled.value = true;
     const codes = res.data?.backupCodes ?? [];
     dialog.info({
-      title: '二步验证已启用',
-      content: codes.length ? `备用码（请妥善保存，每个只能使用一次）：${codes.join('、')}` : '二步验证已启用',
-      positiveText: '知道了',
+      title: t('security.mfaEnabled'),
+      content: codes.length ? t('security.backupCodes', codes.join('、')) : t('security.mfaEnabled'),
+      positiveText: t('common.ok'),
     });
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '启用失败');
+    message.error(ex instanceof Error ? ex.message : t('security.enableFailed'));
   } finally {
     mfaActivating.value = false;
   }
@@ -372,25 +380,32 @@ function openMfaDisable() {
 
 async function disableMfa() {
   if (!mfaCode.value) {
-    message.warning('请输入验证码');
+    message.warning(t('common.codePlaceholder'));
     return;
   }
   mfaDisabling.value = true;
   try {
     const res = await cubeApi.user.mfaDisable(mfaCode.value);
     if (res.code !== 0) {
-      message.error(res.message || '禁用失败');
+      message.error(res.message || t('security.disableFailed'));
       return;
     }
     mfaEnabled.value = false;
     mfaCode.value = '';
     mfaDisableVisible.value = false;
-    message.success('二步验证已禁用');
+    message.success(t('security.mfaDisabled'));
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '禁用失败');
+    message.error(ex instanceof Error ? ex.message : t('security.disableFailed'));
   } finally {
     mfaDisabling.value = false;
   }
+}
+
+/** 绑定第三方：走 GET /Sso/Bind/{provider}?r=<当前页>，回跳后自动刷新 */
+function bindPlatform(provider: string) {
+  if (!provider) return;
+  const returnUrl = window.location.origin + window.location.pathname;
+  window.location.href = `/Sso/Bind/${encodeURIComponent(provider)}?r=${encodeURIComponent(returnUrl)}`;
 }
 
 async function unbind(row: Record<string, unknown>) {
@@ -399,34 +414,34 @@ async function unbind(row: Record<string, unknown>) {
   try {
     const res = await cubeApi.user.unbind(provider);
     if (res.code !== 0) {
-      message.error(res.message || '解绑失败');
+      message.error(res.message || t('security.unbindFailed'));
       return;
     }
-    message.success('已解绑');
+    message.success(t('security.unbound'));
     await load();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : '解绑失败');
+    message.error(ex instanceof Error ? ex.message : t('security.unbindFailed'));
   }
 }
 
 function closeAccount() {
   dialog.warning({
-    title: '注销账号',
-    content: '注销后账号将被禁用且数据不可恢复，确认继续？',
-    positiveText: '注销',
-    negativeText: '取消',
+    title: t('account.closeTitle'),
+    content: t('security.closeConfirm'),
+    positiveText: t('notify.unregister'),
+    negativeText: t('common.cancel'),
     onPositiveClick: async () => {
       try {
         const res = await cubeApi.user.closeAccount();
         if (res.code !== 0) {
-          message.error(res.message || '注销失败');
+          message.error(res.message || t('security.closeFailed'));
           return;
         }
         cubeApi.tokenManager.clearToken();
-        message.success('账号已注销');
+        message.success(t('security.closed'));
         await router.push('/login');
       } catch (ex) {
-        message.error(ex instanceof Error ? ex.message : '注销失败');
+        message.error(ex instanceof Error ? ex.message : t('security.closeFailed'));
       }
     },
   });
@@ -471,3 +486,5 @@ onBeforeUnmount(() => {
   border-color: var(--n-error-color, #d03050);
 }
 </style>
+
+

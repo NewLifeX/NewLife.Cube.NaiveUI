@@ -63,6 +63,13 @@ describe('applyColumnPrefs', () => {
     const prefs = buildColumnPrefs(applyColumnPrefs(fields, { hidden: ['Name'], order: [] }), ['name']);
     expect(prefs.order).toEqual(['Id', 'Name', 'Remark']);
     expect(prefs.hidden).toEqual(['Name']);
+    expect(prefs.fixed).toEqual([]);
+  });
+
+  it('固定列偏好写入 fixed 并应用到字段', () => {
+    const result = applyColumnPrefs(fields, { hidden: [], order: [], fixed: ['Id'] });
+    expect(result.find((item) => item.name === 'Id')?.fixed).toBe('left');
+    expect(buildColumnPrefs(result, []).fixed).toEqual(['Id']);
   });
 
   it('visibleFields 过滤隐藏列', () => {
