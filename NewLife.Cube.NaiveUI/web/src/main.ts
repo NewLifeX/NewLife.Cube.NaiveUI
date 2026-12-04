@@ -43,5 +43,15 @@ window.addEventListener('cube:unauthorized', () => {
 
 app.mount('#app');
 
+// 路由就绪后再次清理 SSO 回跳片段：首次 replaceState 可能被路由导航带回 /home#token=…
+void router.isReady().then(() => {
+  if (!window.location.hash.includes('token=')) return;
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  } catch {
+    /* 地址清理失败不影响登录态 */
+  }
+});
+
 // 供暗色主题样式与调试使用
 void darkTheme;
