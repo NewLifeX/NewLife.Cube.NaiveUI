@@ -22,6 +22,32 @@ export function isRangeField(field: DataField): field is DataField & { end: stri
   return field.kind === 'range' && !!field.end;
 }
 
+/** 是否用户关联字段（大基数，远程模糊选择，提交用户编号） */
+export function isUserField(field: DataField): boolean {
+  return (field.itemType ?? '').trim().toLowerCase() === 'user';
+}
+
+/**
+ * 拆分关键字字段与普通条件字段。
+ *
+ * 关键字框单独放在动作区、紧邻搜索按钮且不显示标签，因此不能再进入条件栅格。
+ *
+ * @param fields 搜索字段元数据
+ * @returns keyword 为第一个关键字字段（没有则 undefined），conditions 为其余条件字段
+ */
+export function splitSearchFields(fields: DataField[]): { keyword?: DataField; conditions: DataField[] } {
+  let keyword: DataField | undefined;
+  const conditions: DataField[] = [];
+  for (const field of fields) {
+    if (isKeywordField(field)) {
+      keyword ??= field;
+      continue;
+    }
+    conditions.push(field);
+  }
+  return { keyword, conditions };
+}
+
 /** 值是否为空（用于剔除空条件） */
 export function isEmptySearchValue(value: unknown): boolean {
   if (value === null || value === undefined) return true;
@@ -81,6 +107,7 @@ export function normalizeSearchValue(value: unknown): unknown {
 export type SearchControl =
   | 'keyword'
   | 'range'
+  | 'user'
   | 'boolean'
   | 'select'
   | 'multi'
@@ -109,6 +136,8 @@ export function searchControlOf(field: DataField): SearchControl {
   const typeName = (field.typeName ?? '').toLowerCase();
   const hasSource = !!field.dataSource && Object.keys(field.dataSource).length > 0;
 
+  // 大基数关联（用户等）：远程模糊选择，优先于 dataSource / CLR 类型判定
+  if (isUserField(field)) return 'user';
   if (itemType.startsWith('area') || (field.name ?? '').toLowerCase().startsWith('area')) return 'area';
   if (itemType.startsWith('timespan')) return 'timeSpan';
   if (field.lovCode) return isMultiField(field) ? 'lovMulti' : 'lov';
@@ -154,6 +183,7 @@ export function countActiveSearch(fields: DataField[], form: Record<string, unkn
 /** 关键字输入占位符（走词表，随界面语言切换） */
 export function searchPlaceholder(field: DataField): string {
   if (isKeywordField(field)) return t('list.keywordPlaceholder');
+  if (isUserField(field)) return t('search.userHint');
   const label = field.displayName || field.name;
   if (field.typeName === 'Boolean') return t('search.select', label);
   if (field.dataSource && Object.keys(field.dataSource).length > 0) return t('search.select', label);

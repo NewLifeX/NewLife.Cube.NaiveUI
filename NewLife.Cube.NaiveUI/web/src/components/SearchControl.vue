@@ -1,22 +1,20 @@
 <template>
-  <!-- 关键字 -->
-  <n-input
-    v-if="control === 'keyword'"
-    :value="textValue"
-    :placeholder="t('list.keywordPlaceholder')"
-    clearable
-    @update:value="(value: string) => set(field.name, value)"
-    @keydown.enter.prevent="emit('enter')"
-  />
-
   <!-- 布尔：全部 / 是 / 否 -->
   <n-select
-    v-else-if="control === 'boolean'"
+    v-if="control === 'boolean'"
     :value="booleanValue"
     :options="booleanOptions"
     :placeholder="placeholder"
     style="width: 100%"
     @update:value="(value: string) => set(field.name, value)"
+  />
+
+  <!-- 大基数关联（用户）：远程模糊选择，提交用户编号 -->
+  <UserSearchSelect
+    v-else-if="control === 'user'"
+    :value="model[field.name]"
+    :placeholder="placeholder"
+    @update:value="(value) => set(field.name, value)"
   />
 
   <!-- 枚举 / 数据源 / LOV（单选与多选） -->
@@ -75,6 +73,7 @@ import { NDatePicker, NInput, NInputNumber, NSelect } from 'naive-ui';
 import type { DataField } from '@newlifex/cube';
 import FieldInput from '@/components/FieldInput.vue';
 import LovSelect from '@/components/LovSelect.vue';
+import UserSearchSelect from '@/components/UserSearchSelect.vue';
 import { searchControlOf, searchPlaceholder } from '@/utils/search';
 import { t } from '@/utils/i18n';
 
@@ -136,7 +135,7 @@ function toDateText(timestamp: number, withTime: boolean): string {
 }
 
 function set(key: string, value: unknown) {
-  if (value === '') delete props.model[key];
+  if (value === '' || value === null || value === undefined) delete props.model[key];
   else props.model[key] = value;
 }
 </script>

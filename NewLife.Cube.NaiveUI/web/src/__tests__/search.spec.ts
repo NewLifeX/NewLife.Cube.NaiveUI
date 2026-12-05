@@ -7,8 +7,10 @@ import {
   isEmptySearchValue,
   isKeywordField,
   isRangeField,
+  isUserField,
   searchControlOf,
   searchPlaceholder,
+  splitSearchFields,
   summarizeSearch,
 } from '@/utils/search';
 
@@ -26,6 +28,21 @@ describe('搜索字段识别', () => {
     expect(isRangeField(field({ kind: 'range', end: 'dtEnd' }))).toBe(true);
     expect(isRangeField(field({ kind: 'range' }))).toBe(false);
     expect(isRangeField(field({}))).toBe(false);
+  });
+
+  it('itemType=user 识别为大基数关联字段', () => {
+    expect(isUserField(field({ name: 'UserId', itemType: 'user' }))).toBe(true);
+    expect(isUserField(field({ name: 'UserId', itemType: 'User' }))).toBe(true);
+    expect(isUserField(field({ name: 'UserId' }))).toBe(false);
+  });
+
+  it('拆分关键字与普通条件，关键字不进入条件区', () => {
+    const keyword = field({ name: 'q', kind: 'keyword' });
+    const name = field({ name: 'Name' });
+    const enable = field({ name: 'Enable', typeName: 'Boolean' });
+    expect(splitSearchFields([name, keyword, enable])).toEqual({ keyword, conditions: [name, enable] });
+    expect(splitSearchFields([name]).keyword).toBeUndefined();
+    expect(splitSearchFields([keyword]).conditions).toEqual([]);
   });
 });
 
@@ -54,6 +71,11 @@ describe('buildSearchParams', () => {
   it('只填区间一端时仅提交该端', () => {
     expect(buildSearchParams(fields, { dtStart: '2026-01-01' })).toEqual({ dtStart: '2026-01-01' });
   });
+
+  it('用户选择按数字编号提交', () => {
+    const user = field({ name: 'UserId', itemType: 'user' });
+    expect(buildSearchParams([user], { UserId: 123 })).toEqual({ UserId: 123 });
+  });
 });
 
 describe('搜索控件与条件摘要', () => {
@@ -67,6 +89,7 @@ describe('搜索控件与条件摘要', () => {
     expect(searchControlOf(field({ name: 'Tags', dataSource: { a: 'A' }, multiple: true }))).toBe('multi');
     expect(searchControlOf(field({ name: 'Customer', lovCode: 'List.Customer' }))).toBe('lov');
     expect(searchControlOf(field({ name: 'AreaId', itemType: 'area3' }))).toBe('area');
+    expect(searchControlOf(field({ name: 'UserId', itemType: 'user', dataSource: { '1': '甲' } }))).toBe('user');
     expect(searchControlOf(field({ name: 'Enable', typeName: 'Boolean' }))).toBe('boolean');
     expect(searchControlOf(field({ name: 'Age', typeName: 'Int32' }))).toBe('number');
     expect(searchControlOf(field({ name: 'dtStart', kind: 'range', end: 'dtEnd' }))).toBe('range');
@@ -95,6 +118,7 @@ describe('空值与占位符', () => {
 
   it('searchPlaceholder 区分关键字与字段类型', () => {
     expect(searchPlaceholder(field({ name: 'q', kind: 'keyword' }))).toBe('请输入关键字');
+    expect(searchPlaceholder(field({ name: 'UserId', itemType: 'user' }))).toBe('输入用户名、昵称或手机号搜索');
     expect(searchPlaceholder(field({ name: 'Enable', typeName: 'Boolean', displayName: '启用' }))).toBe('请选择启用');
     expect(searchPlaceholder(field({ name: 'Kind', displayName: '种类', dataSource: { '1': '甲' } }))).toBe('请选择种类');
     expect(searchPlaceholder(field({ name: 'Name', displayName: '名称' }))).toBe('请输入名称');

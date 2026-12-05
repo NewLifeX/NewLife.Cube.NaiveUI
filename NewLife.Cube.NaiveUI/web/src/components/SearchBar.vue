@@ -20,7 +20,7 @@
     </div>
 
     <n-form :model="model" label-placement="top" @submit.prevent="emit('search')">
-      <n-grid :cols="'1 s:2 m:3 l:4'" :x-gap="12" :y-gap="8" responsive="screen">
+      <n-grid v-if="primaryFields.length" :cols="'1 s:2 m:3 l:4'" :x-gap="12" :y-gap="8" responsive="screen">
         <n-gi v-for="field in primaryFields" :key="field.name">
           <n-form-item :label="field.displayName || field.name" :show-feedback="false">
             <RangeControl
@@ -37,17 +37,6 @@
               @enter="emit('search')"
             />
           </n-form-item>
-        </n-gi>
-        <n-gi v-if="!hasMore" class="search-actions-cell">
-          <n-space :size="8" justify="end">
-            <n-button type="primary" attr-type="submit" :loading="loading">
-              <template #icon>
-                <n-icon><SearchOutline /></n-icon>
-              </template>
-              {{ t('common.search') }}
-            </n-button>
-            <n-button @click="emit('reset')">{{ t('common.reset') }}</n-button>
-          </n-space>
         </n-gi>
       </n-grid>
 
@@ -75,7 +64,18 @@
       </template>
 
       <div class="search-actions">
-        <n-space :size="8">
+        <span v-if="activeCount" class="caption muted">{{ t('list.activeConditions', activeCount) }}</span>
+        <n-space :size="8" align="center" class="search-action-buttons">
+          <!-- 关键字作为最后一个查询项：紧邻搜索按钮、无标签；没有其它条件时也显示 -->
+          <n-input
+            v-if="keywordField"
+            :value="keywordValue"
+            :placeholder="keywordPlaceholder"
+            clearable
+            class="search-keyword"
+            @update:value="setKeyword"
+            @keydown.enter.prevent="emit('search')"
+          />
           <n-button type="primary" attr-type="submit" :loading="loading">
             <template #icon>
               <n-icon><SearchOutline /></n-icon>
@@ -83,11 +83,7 @@
             {{ t('common.search') }}
           </n-button>
           <n-button @click="emit('reset')">{{ t('common.reset') }}</n-button>
-          <n-button v-if="hasMore" text size="small" type="primary" @click="toggleMore">
-            {{ showMore ? t('list.lessConditions') : t('list.moreConditions') }}
-          </n-button>
         </n-space>
-        <span v-if="activeCount" class="caption muted">{{ t('list.activeConditions', activeCount) }}</span>
       </div>
     </n-form>
   </n-card>
@@ -95,12 +91,12 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NCard, NButton, NDivider, NForm, NFormItem, NGi, NGrid, NIcon, NSpace, NTag } from 'naive-ui';
+import { NCard, NButton, NDivider, NForm, NFormItem, NGi, NGrid, NIcon, NInput, NSpace, NTag } from 'naive-ui';
 import { ChevronDownOutline, ChevronUpOutline, FunnelOutline, SearchOutline } from '@vicons/ionicons5';
 import type { DataField } from '@newlifex/cube';
 import SearchControl from '@/components/SearchControl.vue';
 import RangeControl from '@/components/RangeControl.vue';
-import { countActiveSearch, isRangeField } from '@/utils/search';
+import { countActiveSearch, isRangeField, searchPlaceholder, splitSearchFields } from '@/utils/search';
 import { t } from '@/utils/i18n';
 
 const props = defineProps<{
@@ -119,10 +115,25 @@ const emit = defineEmits<{
 
 const MAX_PRIMARY = 6;
 
-const hasMore = computed(() => props.fields.length > MAX_PRIMARY);
-const primaryFields = computed(() => (hasMore.value ? props.fields.slice(0, MAX_PRIMARY) : props.fields));
-const moreFields = computed(() => (hasMore.value ? props.fields.slice(MAX_PRIMARY) : []));
+/** 关键字单独放在动作区，不进入条件栅格 */
+const splitFields = computed(() => splitSearchFields(props.fields));
+const keywordField = computed(() => splitFields.value.keyword);
+const conditionFields = computed(() => splitFields.value.conditions);
+
+const hasMore = computed(() => conditionFields.value.length > MAX_PRIMARY);
+const primaryFields = computed(() =>
+  hasMore.value ? conditionFields.value.slice(0, MAX_PRIMARY) : conditionFields.value,
+);
+const moreFields = computed(() => (hasMore.value ? conditionFields.value.slice(MAX_PRIMARY) : []));
 const activeCount = computed(() => countActiveSearch(props.fields, props.model));
+
+const keywordValue = computed(() => {
+  const value = keywordField.value ? props.model[keywordField.value.name] : undefined;
+  return value === null || value === undefined ? '' : String(value);
+});
+const keywordPlaceholder = computed(() =>
+  keywordField.value ? searchPlaceholder(keywordField.value) : t('list.keywordPlaceholder'),
+);
 
 const storageKey = computed(
   () => `cube.naive.search.${props.storageKey ?? props.fields.map((field) => field.name).join(',')}`,
@@ -148,6 +159,12 @@ function toggleMore() {
 }
 
 watch(storageKey, loadShowMore, { immediate: true });
+
+function setKeyword(value: string) {
+  if (!keywordField.value) return;
+  if (value === '') delete props.model[keywordField.value.name];
+  else props.model[keywordField.value.name] = value;
+}
 
 function parentValueOf(field: DataField): unknown {
   if (!field.parentField) return undefined;
@@ -182,15 +199,22 @@ function parentValueOf(field: DataField): unknown {
 .search-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-top: 12px;
+  flex-wrap: wrap;
 }
 
-.search-actions-cell {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
+.search-actions > .caption {
+  margin-right: auto;
+}
+
+.search-action-buttons {
+  margin-left: auto;
+}
+
+.search-keyword {
+  width: 220px;
 }
 
 .more-divider {
@@ -199,8 +223,12 @@ function parentValueOf(field: DataField): unknown {
 }
 
 @media (max-width: 767px) {
-  .search-actions-cell {
-    display: none;
+  .search-action-buttons {
+    width: 100%;
+  }
+
+  .search-keyword {
+    width: 100%;
   }
 }
 </style>
