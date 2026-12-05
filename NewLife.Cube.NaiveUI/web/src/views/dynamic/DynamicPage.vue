@@ -245,7 +245,7 @@
     >
       <n-alert v-if="formError" type="error" class="page-alert" :bordered="false">{{ formError }}</n-alert>
       <n-form :model="formData" label-placement="top">
-        <template v-for="group in formGroups" :key="group.category">
+        <template v-for="group in formGroups" :key="group.key">
           <n-divider v-if="groups.length > 1" title-placement="left">{{ group.category }}</n-divider>
           <div class="form-grid">
             <n-form-item
@@ -573,14 +573,16 @@ const formFields = computed(() => {
 });
 
 const groups = computed(() => {
-  const map = new Map<string, DataField[]>();
+  // 未分类字段归入默认组并置首；默认组键为空串，避免与同名分类合并
+  const map = new Map<string, DataField[]>([['', []]]);
   for (const field of formFields.value) {
     if (!isFieldVisible(field, formData)) continue;
-    const category = field.category || t('common.basicInfo');
-    if (!map.has(category)) map.set(category, []);
-    map.get(category)!.push(field);
+    const key = field.category?.trim() || '';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(field);
   }
-  return Array.from(map.entries()).map(([category, fields]) => ({ category, fields }));
+  if (!map.get('')!.length) map.delete('');
+  return Array.from(map.entries()).map(([key, fields]) => ({ key, category: key || t('common.basicInfo'), fields }));
 });
 
 const formGroups = computed(() => groups.value);
