@@ -119,6 +119,85 @@ export function findMenuByPath(menus: MenuItem[], path: string): MenuItem | null
   return null;
 }
 
+/** 菜单树节点补充备注字段（/Cube/MenuTree 已下发 Remark，共享包类型暂未声明） */
+export type MenuItemWithRemark = MenuItem & { remark?: string };
+
+/** 列表页头数据：左侧当前菜单名，右侧菜单备注 */
+export interface ListPageHeaderInfo {
+  /** 当前菜单显示名；未命中为空串 */
+  title: string;
+  /** 当前菜单备注；无备注为空串 */
+  remark: string;
+}
+
+/**
+ * 解析列表页头：左显示当前菜单名，右显示 MenuTree 下发的菜单备注。
+ *
+ * 先在所有候选路径中查精确匹配，再按 `findMenuByPath` 的旧规则做后缀兜底；
+ * 后缀阶段优先选择最长匹配 URL，避免较短可见路径抢占更具体的隐藏菜单；同长度/同 URL 时可见菜单优先。
+ * 隐藏菜单参与匹配，保证只能从业务入口进入的页面仍有标题；候选路径按顺序查找，便于固定路由优先使用实体路径。
+ * 显示名先 trim 再回退 name，备注同样 trim。
+ *
+ * @param menus 后端菜单树
+ * @param path 候选路径或候选路径数组，按顺序匹配
+ * @returns 页头标题与备注；未命中时两者均为空串，由界面决定隐藏
+ */
+export function resolveListPageHeader(menus: MenuItem[], path: string | string[]): ListPageHeaderInfo {
+  const normalize = (value?: string) => (value ?? '').toLowerCase().replace(/\/+$/, '');
+  const candidates = (Array.isArray(path) ? path : [path])
+    .map((item) => normalize(item))
+    .filter((item, index, list) => !!item && list.indexOf(item) === index);
+  const items = flattenMenus(menus ?? []).filter((item) => !isQuickEntry(item));
+  // 同 URL 时可见菜单优先；隐藏菜单只作为精确路径或后缀兜底
+  const groups = [items.filter((item) => item.visible !== false), items.filter((item) => item.visible === false)];
+
+  const toHeader = (item: MenuItemWithRemark): ListPageHeaderInfo => ({
+    title: (item.displayName ?? '').trim() || (item.name ?? '').trim(),
+    remark: (item.remark ?? '').trim(),
+  });
+  const findExact = (list: MenuItem[], target: string): MenuItemWithRemark | null => {
+    for (const item of list) {
+      if (normalize(item.url) === target) return item as MenuItemWithRemark;
+    }
+    return null;
+  };
+
+  // 精确匹配：按候选路径顺序，同 URL 可见菜单优先
+  for (const candidate of candidates) {
+    for (const group of groups) {
+      const item = findExact(group, candidate);
+      if (!item) continue;
+      const header = toHeader(item);
+      if (header.title || header.remark) return header;
+    }
+  }
+
+  // 后缀兜底：选择最长匹配 URL；同长度/同 URL 时可见菜单优先，其次候选路径与菜单顺序
+  const suffixMatches: { item: MenuItemWithRemark; url: string; candidateIndex: number; order: number; visible: boolean }[] = [];
+  for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+    const candidate = candidates[candidateIndex];
+    for (let order = 0; order < items.length; order++) {
+      const item = items[order] as MenuItemWithRemark;
+      const url = normalize(item.url);
+      if (url && candidate.endsWith(url)) {
+        suffixMatches.push({ item, url, candidateIndex, order, visible: item.visible !== false });
+      }
+    }
+  }
+  suffixMatches.sort(
+    (a, b) =>
+      b.url.length - a.url.length ||
+      Number(b.visible) - Number(a.visible) ||
+      a.candidateIndex - b.candidateIndex ||
+      a.order - b.order,
+  );
+  for (const match of suffixMatches) {
+    const header = toHeader(match.item);
+    if (header.title || header.remark) return header;
+  }
+  return { title: '', remark: '' };
+}
+
 /**
  * 将图标名映射为 Arco 图标名（后端多为 FontAwesome 名称）。
  *
