@@ -51,6 +51,37 @@ describe('buildSubmitData', () => {
     const data = buildSubmitData(fields, { roleName: '管理员', roleId: 2 }, 'Id', false);
     expect(data).toEqual({ RoleId: 2 });
   });
+
+  it('用户字段（含 Map 虚拟关联）提交关联编号', () => {
+    const virtual = field({ name: 'OwnerName', mapField: 'OwnerId', mapTypeName: 'Int32', itemType: 'user' });
+    expect(buildSubmitData([virtual], { ownerId: 7 }, 'Id', false)).toEqual({ OwnerId: 7 });
+
+    const plain = field({ name: 'UserId', typeName: 'Int32', itemType: 'user' });
+    expect(buildSubmitData([plain], { userId: 7 }, 'Id', false)).toEqual({ UserId: 7 });
+    expect(normalizeFieldValue(virtual, '')).toBe('');
+  });
+
+  it('用户关联字段清空时按元数据决定 payload', () => {
+    // 映射字段：nullable 是展示名可空性，关联键可空性未下发，省略键（后端保留原值）
+    const mapped = field({ name: 'OwnerName', mapField: 'OwnerId', mapTypeName: 'Int32', itemType: 'user' });
+    expect(buildSubmitData([mapped], { ownerId: '' }, 'Id', true)).toEqual({});
+    expect(buildSubmitData([mapped], { ownerId: undefined }, 'Id', true)).toEqual({});
+
+    // 普通非空数值键：不能提交 ""，省略键（新增用默认值，编辑保留原值）
+    const plain = field({ name: 'UserId', typeName: 'Int32', itemType: 'user' });
+    expect(buildSubmitData([plain], { userId: '' }, 'Id', true)).toEqual({});
+
+    // 普通可空数值键：显式 null 才真正清空
+    const nullable = field({ name: 'UserId', typeName: 'Int32', itemType: 'user', nullable: true });
+    expect(buildSubmitData([nullable], { userId: '' }, 'Id', true)).toEqual({ UserId: null });
+    expect(buildSubmitData([nullable], { userId: undefined }, 'Id', true)).toEqual({ UserId: null });
+    // 初值 0 未触碰：原样提交 0，不能转成 null
+    expect(buildSubmitData([nullable], { userId: 0 }, 'Id', true)).toEqual({ UserId: 0 });
+
+    // 配置页字段 virtual=true：ConfigController 的 nullable 不可信，不能提交 null
+    const configLike = field({ name: 'UserId', typeName: 'Int32', itemType: 'user', nullable: true, virtual: true });
+    expect(buildSubmitData([configLike], { userId: '' }, 'Id', true)).toEqual({});
+  });
 });
 
 describe('校验', () => {
@@ -70,6 +101,24 @@ describe('校验', () => {
   it('必填为空给出字段错误', () => {
     const errors = validateFields([field({ name: 'ShortText', displayName: '短文本', required: true })], { shortText: '  ' });
     expect(errors).toEqual([{ field: 'ShortText', message: '短文本不能为空' }]);
+  });
+
+  it('用户字段必填按关联键校验', () => {
+    const virtual = field({
+      name: 'OwnerName',
+      displayName: '负责人',
+      mapField: 'OwnerId',
+      mapTypeName: 'Int32',
+      itemType: 'user',
+      readOnly: true,
+      required: true,
+    });
+    expect(validateFields([virtual], {})).toEqual([{ field: 'OwnerName', message: '负责人不能为空' }]);
+    expect(validateFields([virtual], { ownerId: 3 })).toEqual([]);
+
+    // 映射字段初始 null 且非必填：未触碰不应被拦截
+    const optional = field({ name: 'OwnerName', mapField: 'OwnerId', mapTypeName: 'Int32', itemType: 'user', readOnly: true });
+    expect(validateFields([optional], {})).toEqual([]);
   });
 
   it('只读字段跳过必填校验', () => {

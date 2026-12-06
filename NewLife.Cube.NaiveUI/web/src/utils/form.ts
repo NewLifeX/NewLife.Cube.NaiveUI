@@ -7,6 +7,7 @@
 import type { DataField, FieldError } from '@newlifex/cube';
 import { resolveModelKey, resolveWidget } from '@newlifex/cube';
 import { t } from '@/utils/i18n';
+import { isUserField } from '@/utils/search';
 
 /** 数值类型名（小写） */
 const NUMERIC_TYPES = new Set([
@@ -112,7 +113,18 @@ export function buildSubmitData(
     if (!(key in model)) continue;
     // 映射字段（RoleName → RoleId）提交关联键，后端按关联键落库
     const submitKey = field.mapField || field.name;
-    data[submitKey] = normalizeFieldValue(field, model[key]);
+    const value = model[key];
+
+    // 用户关联字段清空：空串不能提交给数值关联键（System.Text.Json 会拒绝 "" -> Int32）
+    if (isUserField(field) && isBlank(value)) {
+      // 配置页字段（virtual=true）由 ObjectController 整对象绑定，且 ConfigController 会把 nullable 一律置 true，
+      // 不能据此提交 null；映射字段的 nullable 也是展示名可空性。两者都省略键（实体部分更新保留原值）
+      if (!field.mapField && field.virtual !== true && field.nullable === true) data[submitKey] = null;
+      // 映射字段的 nullable 是展示名可空性，关联键可空性未下发；省略键（后端部分更新保留原值），不推断 null
+      continue;
+    }
+
+    data[submitKey] = normalizeFieldValue(field, value);
   }
   if (isEdit) {
     const pkKey = resolveModelKey({ name: pkField }, model);
@@ -136,7 +148,10 @@ const URL_PATTERN = /^(https?:\/\/|\/)\S+$/i;
 export function validateFields(fields: DataField[], model: Record<string, unknown>): FieldError[] {
   const errors: FieldError[] = [];
   for (const field of fields) {
-    if (!isFieldVisible(field, model) || field.readOnly === true) continue;
+    if (!isFieldVisible(field, model)) continue;
+    // Map 虚拟字段的 readOnly 描述展示名，数值关联键仍可编辑，不能据此跳过必填（后端 IsEditableFormField 同口径）
+    const mapping = resolveWidget(field).widget;
+    if ((field.readOnly === true && !field.mapField) || mapping === 'readonly') continue;
     const value = fieldFormValue(field, model);
     const label = field.displayName || field.name;
 

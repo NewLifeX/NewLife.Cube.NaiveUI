@@ -59,6 +59,16 @@
       <component :is="pageRenderer" v-else-if="pageRenderer" :page="typePath" :props="state.ui?.props ?? {}" />
 
       <template v-else>
+        <!-- 列表页头（C-01）：左侧当前菜单名，右侧菜单备注；空值不占位 -->
+        <div v-if="listHeader.title || listHeader.remark" class="page-head list-page-head">
+          <div v-if="listHeader.title" class="list-page-title-wrap">
+            <h2 class="page-title list-page-title">{{ listHeader.title }}</h2>
+          </div>
+          <div v-if="listHeader.remark" class="list-page-remark-wrap">
+            <span class="list-page-remark" :title="listHeader.remark">{{ listHeader.remark }}</span>
+          </div>
+        </div>
+
         <!-- 搜索区 -->
         <SearchBar
           v-if="showSearch && searchFields.length"
@@ -356,6 +366,7 @@ import {
   useMessage,
   type DataTableColumns,
   type DataTableRowKey,
+  type DialogReactive,
   type PaginationProps,
 } from 'naive-ui';
 
@@ -413,11 +424,10 @@ import {
 } from '@/utils/form';
 import { resolveIconComponent } from '@/utils/icons';
 import { findModelKey, readRowId } from '@/utils/modelField';
+import { resolveListPageHeader } from '@/utils/menu';
 import { applyColumnPrefs, loadColumnPrefs, saveColumnPrefs, type ColumnPrefs } from '@/utils/prefs';
 import {
   buildSearchParams,
-  countActiveSearch,
-  hasActiveSearch,
   summarizeSearch,
 } from '@/utils/search';
 import { resolveCellClass, resolveRowClass, virtualHeader } from '@/utils/rowStyle';
@@ -425,6 +435,7 @@ import { buildLocalStat } from '@/utils/stat';
 import { getPageRenderer, resolveCellRenderer, resolveToolbarRenderer } from '@/utils/renderers';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
 import { readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
+import { isTenantMemberPath, mergeTenantScope, parseTenantId } from '@/utils/tenantScope';
 import { t } from '@/utils/i18n';
 
 const route = useRoute();
@@ -434,6 +445,47 @@ const message = useMessage();
 const dialog = useDialog();
 // 固定实体路由（如 /admin/model → /Cube/ModelTable）通过 meta.entityType 指定
 const typePath = computed(() => (route.meta.entityType as string | undefined) || '/' + ((route.params.type as string[]) || []).join('/'));
+
+/** 租户关系页：只允许使用入口路由 tenantId，禁止搜索字段里的 TenantId 变体参与请求 */
+const isTenantMemberPage = computed(() => isTenantMemberPath(typePath.value));
+
+// 入口租户范围（如 /Admin/TenantUser?tenantId=5）：只在成员页透传，访问控制仍由服务端完成
+const routeTenantId = computed(() =>
+  isTenantMemberPage.value ? parseTenantId((route.query as Record<string, unknown>).tenantId) : null,
+);
+
+/** 操作作用域：启动时绑定路由与租户，确认/异步回调执行前必须仍处于同一作用域 */
+interface OperationScope {
+  key: string;
+  version: number;
+}
+
+let activeDialog: DialogReactive | null = null;
+let scopeVersion = 0;
+
+function currentScopeKey(): string {
+  // 只有路由路径与入口租户会影响列表数据；hash 等纯展示变化不能使在途请求永久失效
+  return `${route.path}|tenant:${routeTenantId.value ?? ''}`;
+}
+
+function captureScope(): OperationScope {
+  return { key: currentScopeKey(), version: scopeVersion };
+}
+
+function isScopeCurrent(scope: OperationScope): boolean {
+  return scope.version === scopeVersion && scope.key === currentScopeKey();
+}
+
+/** 打开作用域内确认框；切换租户时统一销毁，避免旧确认落到新租户 */
+function showScopedDialog(options: Parameters<typeof dialog.warning>[0]): DialogReactive {
+  activeDialog?.destroy();
+  const instance = dialog.warning(options);
+  activeDialog = instance;
+  return instance;
+}
+
+// 列表页头（C-01）：左侧当前菜单名，右侧 MenuTree 的菜单备注
+const listHeader = computed(() => resolveListPageHeader(userStore.menus ?? [], [typePath.value, route.path]));
 
 // ── 页面状态（PageLogic 驱动） ──
 const state = reactive<PageState>({
@@ -493,6 +545,8 @@ const deleteAllVisible = ref(false);
 const deleteAllText = ref('');
 const deleteAllLoading = ref(false);
 const deleteAllConditions = ref<string[]>([]);
+let deleteAllScope: OperationScope | null = null;
+let deleteAllQuery: Record<string, unknown> = {};
 
 // ── 表格 ──
 const tableData = ref<Record<string, unknown>[]>([]);
@@ -519,7 +573,52 @@ const viewMode = ref<'table' | 'chart'>('table');
 const searchForm = reactive<Record<string, unknown>>({});
 const searchFields = computed(() => state.searchFields.map((item) => item.field));
 const showSearch = computed(() => state.pageSetting?.enableNavbar !== false);
-const activeSearchCount = computed(() => countActiveSearch(searchFields.value, searchForm));
+
+/** 大小写不敏感的 TenantId 变体 */
+function isTenantFilterKey(key: string): boolean {
+  return key.toLowerCase() === 'tenantid';
+}
+
+/** 分页/排序不属于业务筛选 */
+function isNonBusinessFilterKey(key: string): boolean {
+  return ['pageindex', 'pagesize', 'page', 'pageno', 'sort', 'desc', 'order', 'orderby'].includes(key.toLowerCase());
+}
+
+/** 剔除租户字段；仅租户关系页生效，其它实体页保留原有 TenantId 筛选 */
+function stripTenantFilters(params: Record<string, unknown>): Record<string, unknown> {
+  if (!isTenantMemberPage.value) return params;
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (!isTenantFilterKey(key)) cleaned[key] = value;
+  }
+  return cleaned;
+}
+
+/** 仅业务筛选（租户成员页排除租户参数；分页/排序始终排除） */
+function businessSearchParams(): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  const excludeTenant = isTenantMemberPage.value;
+  for (const [key, value] of Object.entries(buildSearchParams(searchFields.value, searchForm))) {
+    if ((excludeTenant && isTenantFilterKey(key)) || isNonBusinessFilterKey(key)) continue;
+    cleaned[key] = value;
+  }
+  return cleaned;
+}
+
+const activeSearchCount = computed(() => Object.keys(businessSearchParams()).length);
+
+/** 租户关系页没有有效入口 tenantId 时，不允许执行删除等危险操作 */
+function hasTenantScopeForDangerous(): boolean {
+  return !isTenantMemberPage.value || routeTenantId.value !== null;
+}
+
+/** 删除全部等危险操作至少需要一个独立业务筛选；分页/排序不计，租户参数仅在成员页排除 */
+function hasBusinessFilter(params: Record<string, unknown>): boolean {
+  const excludeTenant = isTenantMemberPage.value;
+  return Object.keys(params).some(
+    (key) => !(excludeTenant && isTenantFilterKey(key)) && !isNonBusinessFilterKey(key),
+  );
+}
 const deleteAllKeyword = computed(() => t('list.deleteAllPlaceholder'));
 
 // ── 表单 ──
@@ -534,6 +633,7 @@ let formSnapshot = '';
 const formDirty = computed(() => formVisible.value && JSON.stringify(formData) !== formSnapshot);
 const configDirty = computed(() => configMode.value && JSON.stringify(configData) !== configSnapshot);
 let allowLeave = false;
+let detailSeq = 0;
 
 function snapshotForm() {
   formSnapshot = JSON.stringify(formData);
@@ -545,14 +645,17 @@ function requestCloseForm() {
     formVisible.value = false;
     return;
   }
-  dialog.warning({
+  const scope = captureScope();
+  showScopedDialog({
     title: t('list.unsavedTitle'),
     content: t('list.unsavedMessage'),
     positiveText: t('list.leave'),
     negativeText: t('list.stay'),
     onPositiveClick: () => {
+      if (!isScopeCurrent(scope)) return false;
       formVisible.value = false;
       formSnapshot = '';
+      return true;
     },
   });
 }
@@ -563,12 +666,17 @@ function requestResetConfig() {
     void loadConfigData();
     return;
   }
-  dialog.warning({
+  const scope = captureScope();
+  showScopedDialog({
     title: t('list.unsavedTitle'),
     content: t('list.unsavedMessage'),
     positiveText: t('common.reset'),
     negativeText: t('list.stay'),
-    onPositiveClick: () => void loadConfigData(),
+    onPositiveClick: () => {
+      if (!isScopeCurrent(scope)) return false;
+      void loadConfigData();
+      return true;
+    },
   });
 }
 
@@ -667,19 +775,20 @@ function parentValueOf(field: DataField): unknown {
   return formData[key] ?? formData[field.parentField];
 }
 
-function installColumnPrefs() {
+function installColumnPrefs(scope?: OperationScope) {
   columnPrefs.value = loadColumnPrefs(typePath.value);
   allListFields.value = state.listFields.map((item) => item.field);
   treeField.value = (state.pageSetting as { tree?: boolean } | null)?.tree
     ? detectTreeField(allListFields.value, state.pkField)
     : undefined;
-  void loadServerColumnPrefs();
+  void loadServerColumnPrefs(scope);
 }
 
 /** 读取用户级列设置（后端 PageService 按用户保存），本地缓存作为离线兜底 */
-async function loadServerColumnPrefs() {
+async function loadServerColumnPrefs(scope?: OperationScope) {
   try {
     const res = await cubeApi.config.getPageSetting('columns', typePath.value);
+    if (scope && !isScopeCurrent(scope)) return;
     const data = res.data as Partial<ColumnPrefs> | null;
     if (!data) return;
     if (!Array.isArray(data.hidden) && !Array.isArray(data.order)) return;
@@ -869,12 +978,19 @@ function renderActions(row: Record<string, unknown>) {
 }
 
 // ── 数据加载 ──
+let metaSeq = 0;
+
 async function loadMeta(refresh = false) {
+  const seq = ++metaSeq;
+  const scope = captureScope();
+  const isStale = () => seq !== metaSeq || !isScopeCurrent(scope);
+
   initializing.value = true;
   metaError.value = '';
   configMode.value = false;
   try {
     const page = await cubeApi.page.getPage(typePath.value, { refresh });
+    if (isStale()) return;
     const meta = (page.data ?? {}) as Record<string, any>;
     const rawAdd = meta.addForm ?? meta.fields?.form?.addForm;
     const rawEdit = meta.editForm ?? meta.fields?.form?.editForm;
@@ -890,6 +1006,7 @@ async function loadMeta(refresh = false) {
       state.canEdit = isSystem || Object.keys(perms).length === 0 || '4' in perms;
       setAiPageContext({ page: 'form', mode: 'edit', id: 0, query: {} });
       await loadConfigData();
+      if (isStale()) return;
       return;
     }
     if (!Array.isArray(meta.list)) {
@@ -904,48 +1021,64 @@ async function loadMeta(refresh = false) {
       } catch {
         /* 未登录时由路由守卫处理 */
       }
+      if (isStale()) return;
     }
 
     await logic.loadFields(typePath.value);
-    installColumnPrefs();
-    await loadChartData();
+    if (isStale()) return;
+    installColumnPrefs(scope);
+    await loadChartData(scope);
+    if (isStale()) return;
     await loadData();
   } catch (ex) {
+    if (isStale()) return;
     metaError.value = ex instanceof Error ? t('list.metaLoadFailed', ex.message) : t('list.metaLoadFailedHint');
   } finally {
-    initializing.value = false;
+    if (!isStale()) initializing.value = false;
   }
 }
 
+let loadSeq = 0;
+
 async function loadData() {
+  const seq = ++loadSeq;
+  const scope = captureScope();
   loading.value = true;
   dataError.value = '';
   selectedKeys.value = [];
   try {
     logic.setPagination(pagination.current, pagination.pageSize);
-    await logic.loadData(typePath.value, buildSearchParams(searchFields.value, searchForm));
+    await logic.loadData(typePath.value, currentQuery());
+    // 同一路由切换 tenantId 时，旧租户请求可能晚到；只允许最后一次请求更新界面
+    if (seq !== loadSeq || !isScopeCurrent(scope)) return;
     tableData.value = treeField.value
       ? buildTreeRows(state.tableData, state.pkField, treeField.value)
       : [...state.tableData];
     statData.value = (state.statData as Record<string, unknown> | null) ?? null;
     pagination.total = state.pagination.totalCount;
   } catch (ex: any) {
+    if (seq !== loadSeq || !isScopeCurrent(scope)) return;
     tableData.value = [];
     statData.value = null;
     const status = ex?.response?.status;
-    dataError.value = status === 403 ? t('common.noPermission') : ex?.message || t('common.dataLoadFailed');
+    const envelope = readApiEnvelope(ex?.response) ?? readApiEnvelope(ex);
+    dataError.value = status === 403 ? t('common.noPermission') : envelope?.message || ex?.message || t('common.dataLoadFailed');
   } finally {
-    loading.value = false;
-    // 查询条件随数据刷新同步给 AI 助手，发送对话时编码为后端 _query
-    setAiPageContext({ query: currentQuery() });
+    if (seq === loadSeq && isScopeCurrent(scope)) {
+      loading.value = false;
+      // 查询条件随数据刷新同步给 AI 助手，发送对话时编码为后端 _query
+      setAiPageContext({ query: currentQuery() });
+    }
   }
 }
 
-async function loadChartData() {
+async function loadChartData(scope?: OperationScope) {
   try {
-    chartList.value = normalizeChartList(await logic.loadChart(typePath.value));
+    const charts = await logic.loadChart(typePath.value);
+    if (scope && !isScopeCurrent(scope)) return;
+    chartList.value = normalizeChartList(charts);
   } catch {
-    chartList.value = [];
+    if (!scope || isScopeCurrent(scope)) chartList.value = [];
   }
 }
 
@@ -1027,7 +1160,17 @@ function onPageSizeChange(size: number) {
 }
 
 function onSorterChange(sorter: { columnKey?: string | number; order?: 'ascend' | 'descend' | false } | null) {
-  if (!sorter || !sorter.columnKey || !sorter.order) return;
+  if (!sorter || !sorter.columnKey || !sorter.order) {
+    // 取消排序：必须清掉上一次提交的 sort/desc，否则列表与导出仍按旧排序执行
+    const hadSort = searchForm.sort !== undefined || searchForm.desc !== undefined;
+    delete (searchForm as Record<string, unknown>).sort;
+    delete (searchForm as Record<string, unknown>).desc;
+    if (hadSort) {
+      pagination.current = 1;
+      void loadData();
+    }
+    return;
+  }
   // 服务端排序：sort 字段 + desc 标志
   (searchForm as Record<string, unknown>).sort = String(sorter.columnKey);
   (searchForm as Record<string, unknown>).desc = sorter.order === 'descend';
@@ -1104,6 +1247,8 @@ function openAdd() {
 }
 
 async function openEdit(row: Record<string, unknown>) {
+  const scope = captureScope();
+  const seq = ++detailSeq;
   isEdit.value = true;
   clearForm();
   const id = readRowId(row);
@@ -1114,11 +1259,15 @@ async function openEdit(row: Record<string, unknown>) {
   if (id != null) {
     try {
       const detail = await logic.getDetail<Record<string, unknown>>(typePath.value, id);
+      // 详情返回前已切换路由/租户时作废旧回填，且不能再打开旧编辑弹窗
+      if (seq !== detailSeq || !isScopeCurrent(scope)) return;
       if (detail && typeof detail === 'object') source = { ...row, ...detail };
     } catch {
+      if (seq !== detailSeq || !isScopeCurrent(scope)) return;
       // 详情接口失败时退回行数据
     }
   }
+  if (seq !== detailSeq || !isScopeCurrent(scope)) return;
   for (const field of formFields.value) {
     const sourceKey = resolveModelKey(field, source);
     const value = field.mapField ? source[sourceKey] ?? source[field.name] : source[sourceKey];
@@ -1195,6 +1344,8 @@ async function submitForm(): Promise<boolean> {
 
 // ── 详情 ──
 async function openDetail(row: Record<string, unknown>) {
+  const scope = captureScope();
+  const seq = ++detailSeq;
   Object.keys(detailData).forEach((key) => delete detailData[key]);
   Object.assign(detailData, row);
   detailVisible.value = true;
@@ -1203,6 +1354,7 @@ async function openDetail(row: Record<string, unknown>) {
   if (id == null) return;
   try {
     const detail = await logic.getDetail<Record<string, unknown>>(typePath.value, id);
+    if (seq !== detailSeq || !isScopeCurrent(scope)) return;
     if (detail && typeof detail === 'object') Object.assign(detailData, detail);
   } catch {
     // 详情接口失败时保留行数据
@@ -1227,44 +1379,59 @@ function isDeletedRow(row: Record<string, unknown>): boolean {
 
 async function handleDelete(row: Record<string, unknown>) {
   const id = readRowId(row);
-  if (id == null) return;
+  if (id == null || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  if (!isScopeCurrent(scope)) return;
+  const type = typePath.value;
   try {
-    await logic.remove(typePath.value, id);
+    await logic.remove(type, id);
+    if (!isScopeCurrent(scope)) return;
     message.success(t('common.deleteSuccess'));
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.deleteFailed'));
+    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.deleteFailed'));
   }
 }
 
 async function handleRestore(row: Record<string, unknown>) {
   const id = readRowId(row);
-  if (id == null) return;
+  if (id == null || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  if (!isScopeCurrent(scope)) return;
+  const type = typePath.value;
   try {
-    await logic.restore(typePath.value, id);
+    await logic.restore(type, id);
+    if (!isScopeCurrent(scope)) return;
     message.success(t('common.recoverSuccess'));
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.recoverFailed'));
+    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.recoverFailed'));
   }
 }
 
 function handleBatchDelete() {
-  if (!selectedKeys.value.length) return;
-  dialog.warning({
+  if (!selectedKeys.value.length || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  const type = typePath.value;
+  const keys = [...selectedKeys.value] as (string | number)[];
+  showScopedDialog({
     title: t('list.batchDelete'),
-    content: `${t('common.selected', selectedKeys.value.length)} · ${t('common.confirm')}?`,
+    content: `${t('common.selected', keys.length)} · ${t('common.confirm')}?`,
     positiveText: t('common.delete'),
     negativeText: t('common.cancel'),
     onPositiveClick: async () => {
+      // 确认框打开后切换租户：作废旧操作，绝不再按新租户执行
+      if (!isScopeCurrent(scope)) return false;
       try {
-        await logic.deleteSelect(typePath.value, selectedKeys.value as (string | number)[]);
+        await logic.deleteSelect(type, keys);
+        if (!isScopeCurrent(scope)) return false;
         message.success(t('common.success'));
         selectedKeys.value = [];
         await loadData();
       } catch (ex) {
-        message.error(ex instanceof Error ? ex.message : t('common.failed'));
+        if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
       }
+      return true;
     },
   });
 }
@@ -1272,44 +1439,73 @@ function handleBatchDelete() {
 /** 批量启用/停用：仅当列表存在布尔 Enable 字段 */
 async function batchSetEnable(enable: boolean) {
   const field = enableField.value;
-  if (!field || !selectedKeys.value.length) return;
+  if (!field || !selectedKeys.value.length || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  const type = typePath.value;
+  const keys = [...selectedKeys.value];
   try {
-    for (const key of selectedKeys.value) {
-      await logic.update_(typePath.value, { [field.name]: enable });
+    for (const key of keys) {
+      if (!isScopeCurrent(scope)) return;
+      await logic.update_(type, { [field.name]: enable });
     }
+    if (!isScopeCurrent(scope)) return;
     message.success(t('common.success'));
     selectedKeys.value = [];
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
   }
 }
 
 // ── 删除全部（C-08）──
 function openDeleteAll() {
-  const params = currentQuery();
-  if (!hasActiveSearch(params)) {
+  if (!hasTenantScopeForDangerous()) {
     message.warning(t('list.deleteAllNoConditions'));
     return;
   }
+  const params = currentQuery();
+  // 入口 tenantId 是隐式范围，不算用户条件；只有独立业务筛选时才允许“删除全部”
+  if (!hasBusinessFilter(params)) {
+    message.warning(t('list.deleteAllNoConditions'));
+    return;
+  }
+  deleteAllScope = captureScope();
+  deleteAllQuery = params;
   deleteAllConditions.value = summarizeSearch(params);
   deleteAllText.value = '';
   deleteAllVisible.value = true;
 }
 
 async function confirmDeleteAll() {
+  const scope = deleteAllScope;
+  // 确认框打开后路由/租户已变化：关闭并作废，不许改用新租户作用域执行
+  if (!scope || !deleteAllVisible.value || !isScopeCurrent(scope) || !hasTenantScopeForDangerous()) {
+    deleteAllVisible.value = false;
+    deleteAllScope = null;
+    return;
+  }
+  if (!hasBusinessFilter(deleteAllQuery)) {
+    deleteAllVisible.value = false;
+    deleteAllScope = null;
+    message.warning(t('list.deleteAllNoConditions'));
+    return;
+  }
   if (deleteAllText.value.trim() !== deleteAllKeyword.value) return;
+  const params = { ...deleteAllQuery };
+  if (!isScopeCurrent(scope) || !hasTenantScopeForDangerous()) return;
   deleteAllLoading.value = true;
   try {
-    await logic.deleteAll(typePath.value, currentQuery());
+    await logic.deleteAll(typePath.value, params);
+    if (!isScopeCurrent(scope)) return;
     message.success(t('common.success'));
     deleteAllVisible.value = false;
+    deleteAllScope = null;
     selectedKeys.value = [];
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
   } finally {
-    deleteAllLoading.value = false;
+    if (isScopeCurrent(scope)) deleteAllLoading.value = false;
   }
 }
 
@@ -1329,10 +1525,13 @@ function saveBlob(blob: Blob, filename: string) {
 
 async function handleExport(format: string) {
   if (!format) return;
+  const scope = captureScope();
+  const query = currentQuery();
   try {
     // typePath 带前导斜杠，直接传入会拼出协议相对地址（//Admin/User/export），需去掉前导斜杠
     const url = cubeApi.page.getExportUrl(typePath.value.replace(/^\/+/, ''), format);
-    const res = await cubeApi.client.get(url, { params: currentQuery(), responseType: 'blob' });
+    const res = await cubeApi.client.get(url, { params: query, responseType: 'blob' });
+    if (!isScopeCurrent(scope)) return;
     const payload = res as unknown as { data?: unknown };
     const blob = res instanceof Blob ? res : payload?.data instanceof Blob ? payload.data : null;
     if (!blob) throw new Error(t('list.exportFailed', format));
@@ -1363,9 +1562,12 @@ async function onImportFile(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
-  if (!file) return;
+  if (!file || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  const type = typePath.value;
   try {
-    const res = await logic.importFile(typePath.value, file);
+    const res = await logic.importFile(type, file);
+    if (!isScopeCurrent(scope)) return;
     const envelope = readApiEnvelope(res);
     importResult.ok = true;
     importResult.message = envelope?.message || res.message || t('list.importSuccess');
@@ -1373,6 +1575,7 @@ async function onImportFile(event: Event) {
     importResultVisible.value = true;
     await loadData();
   } catch (ex) {
+    if (!isScopeCurrent(scope)) return;
     const response = (ex as { response?: unknown })?.response;
     const envelope = readApiEnvelope(response) ?? readApiEnvelope(ex);
     importResult.ok = false;
@@ -1391,7 +1594,14 @@ function toolbarButtonType(item: ToolbarItem): 'primary' | 'default' | 'tertiary
 }
 
 function currentQuery(): Record<string, unknown> {
-  return buildSearchParams(searchFields.value, searchForm);
+  // 租户关系页先剔除搜索字段中所有 TenantId 变体，再合并唯一入口 tenantId；
+  // 其它实体页不启用路由租户作用域，保留自身 TenantId 筛选与本仓原有 URL 行为。
+  const params = stripTenantFilters(buildSearchParams(searchFields.value, searchForm));
+  // 排序不是搜索字段，不会被 buildSearchParams 收录；单独追加，确保排序动作真正生效
+  if (searchForm.sort) params.sort = searchForm.sort;
+  if (searchForm.desc !== undefined) params.desc = searchForm.desc;
+  if (!isTenantMemberPage.value) return params;
+  return mergeTenantScope(params, route.query as Record<string, unknown>);
 }
 
 function withSelectedParams(item: ToolbarItem): Record<string, unknown> {
@@ -1410,22 +1620,36 @@ function withSelectedParams(item: ToolbarItem): Record<string, unknown> {
 function runDataAction(field: DataField, record: Record<string, unknown>) {
   const id = readRowId(record);
   const action = field.dataAction ?? '';
-  if (!action) return;
+  if (!action || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  const type = typePath.value;
   const params = id == null ? {} : { id };
   return cubeApi.client
-    .request({ url: `${typePath.value}/${action}`, method: 'POST', params })
+    .request({ url: `${type}/${action}`, method: 'POST', params })
     .then(() => {
+      if (!isScopeCurrent(scope)) return;
       message.success(t('common.success'));
       return loadData();
     })
-    .catch((ex) => message.error(ex instanceof Error ? ex.message : t('common.failed')));
+    .catch((ex) => {
+      if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
+    });
 }
 
 function runToolbarItem(item: ToolbarItem) {
+  if (!hasTenantScopeForDangerous()) {
+    message.warning(t('common.failed'));
+    return;
+  }
   if (item.requiresSelection && !selectedKeys.value.length) {
     message.warning(t('list.selectFirst'));
     return;
   }
+  const scope = captureScope();
+  const type = typePath.value;
+  const query = currentQuery();
+  const selected = [...selectedKeys.value] as Array<string | number>;
+
   if (item.kind === 'custom') {
     const renderer = resolveToolbarRenderer(item.renderer);
     if (!renderer) {
@@ -1434,57 +1658,68 @@ function runToolbarItem(item: ToolbarItem) {
     }
     void renderer({
       item,
-      selectedKeys: selectedKeys.value as Array<string | number>,
-      query: currentQuery(),
-      openUrl: (url, target) => window.open(url, target || item.target || '_blank', 'noopener'),
+      selectedKeys: selected,
+      query,
+      openUrl: (url, target) => {
+        if (isScopeCurrent(scope)) window.open(url, target || item.target || '_blank', 'noopener');
+      },
       runAction: async (action, params) => {
+        if (!isScopeCurrent(scope)) return;
         try {
-          await cubeApi.client.request({ url: `${typePath.value}/${action}`, method: 'POST', params });
+          await cubeApi.client.request({ url: `${type}/${action}`, method: 'POST', params });
+          if (!isScopeCurrent(scope)) return;
           message.success(t('common.success'));
           await loadData();
         } catch (ex) {
-          message.error(ex instanceof Error ? ex.message : t('common.failed'));
+          if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
         }
       },
     });
     return;
   }
   const exec = async () => {
+    if (!isScopeCurrent(scope)) return false;
     if (item.kind === 'link') {
       const url = item.url ?? '';
-      const query = item.appendQuery ? new URLSearchParams(currentQuery() as any).toString() : '';
-      const target = url + (query ? (url.includes('?') ? '&' : '?') + query : '');
+      const append = item.appendQuery ? new URLSearchParams(query as any).toString() : '';
+      const target = url + (append ? (url.includes('?') ? '&' : '?') + append : '');
       window.open(target, item.target || '_self');
-      return;
+      return true;
     }
     if (item.kind === 'upload') {
       pendingAction.value = item;
+      pendingActionScope = scope;
       actionInput.value?.click();
-      return;
+      return true;
     }
     const params = withSelectedParams(item);
     const method = (item.method || 'GET').toUpperCase();
     try {
       await cubeApi.client.request({
-        url: `${typePath.value}/${item.action}`,
+        url: `${type}/${item.action}`,
         method,
         params: method === 'GET' ? params : undefined,
         data: method === 'GET' ? undefined : params,
       });
+      if (!isScopeCurrent(scope)) return false;
       message.success(t('common.success'));
       await loadData();
     } catch (ex) {
-      message.error(ex instanceof Error ? ex.message : t('common.failed'));
+      if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
     }
+    return true;
   };
 
   if (item.confirm) {
-    dialog.warning({
+    showScopedDialog({
       title: item.displayName || item.name,
       content: item.confirm,
       positiveText: t('common.confirm'),
       negativeText: t('common.cancel'),
-      onPositiveClick: exec,
+      onPositiveClick: () => {
+        if (!isScopeCurrent(scope)) return false;
+        return exec();
+      },
     });
   } else {
     void exec();
@@ -1492,53 +1727,63 @@ function runToolbarItem(item: ToolbarItem) {
 }
 
 const pendingAction = ref<ToolbarItem | null>(null);
+let pendingActionScope: OperationScope | null = null;
 
 async function onActionFile(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = '';
   const item = pendingAction.value;
+  const scope = pendingActionScope;
   pendingAction.value = null;
-  if (!file || !item) return;
+  pendingActionScope = null;
+  if (!file || !item || !scope || !isScopeCurrent(scope) || !hasTenantScopeForDangerous()) return;
+  const type = typePath.value;
   const form = new FormData();
   form.append('file', file);
   try {
     await cubeApi.client.request({
-      url: `${typePath.value}/${item.action}`,
+      url: `${type}/${item.action}`,
       method: 'POST',
       data: form,
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    if (!isScopeCurrent(scope)) return;
     message.success(t('common.uploaded'));
     await loadData();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.uploadFailed'));
+    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.uploadFailed'));
   }
 }
 
 // ── 高级（开发模式 + 系统管理员） ──
 function handleDevelop(key: string) {
   const act = String(key ?? '');
-  if (!act) return;
+  if (!act || !hasTenantScopeForDangerous()) return;
+  const scope = captureScope();
+  const type = typePath.value;
   const labels: Record<string, string> = {
     Backup: t('list.backup'),
     BackupAndExport: t('list.backupExport'),
     Restore: t('list.restore'),
     Clear: t('list.clearTable'),
   };
-  dialog.warning({
+  showScopedDialog({
     title: labels[act] ?? act,
     content: act === 'Clear' ? t('list.clearTableConfirm') : t('list.confirmAction', labels[act] ?? act),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
     onPositiveClick: async () => {
+      if (!isScopeCurrent(scope)) return false;
       try {
-        const res: any = await cubeApi.client.get(`${typePath.value}/Develop`, { params: { act } });
+        const res: any = await cubeApi.client.get(`${type}/Develop`, { params: { act } });
+        if (!isScopeCurrent(scope)) return false;
         message.success(res.data?.message || t('common.success'));
         if (act !== 'Backup') await loadData();
       } catch (ex) {
-        message.error(ex instanceof Error ? ex.message : t('common.failed'));
+        if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
       }
+      return true;
     },
   });
 }
@@ -1588,9 +1833,34 @@ watch([formVisible, detailVisible], ([form, detail]) => {
 });
 
 // ── 生命周期 ──
+/** 路由/租户作用域变化：所有在途请求与已打开的确认/弹窗立即失效 */
+function invalidateAsyncScope() {
+  scopeVersion++;
+  metaSeq++;
+  loadSeq++;
+  detailSeq++;
+  activeDialog?.destroy();
+  activeDialog = null;
+  deleteAllVisible.value = false;
+  deleteAllText.value = '';
+  deleteAllLoading.value = false;
+  deleteAllScope = null;
+  deleteAllQuery = {};
+  detailVisible.value = false;
+  formVisible.value = false;
+  formSnapshot = '';
+  importResultVisible.value = false;
+  pendingAction.value = null;
+  pendingActionScope = null;
+  if (actionInput.value) actionInput.value.value = '';
+  if (importInput.value) importInput.value.value = '';
+  selectedKeys.value = [];
+}
+
 watch(
   typePath,
   () => {
+    invalidateAsyncScope();
     pagination.current = 1;
     Object.keys(searchForm).forEach((key) => delete searchForm[key]);
     state.listFields = [];
@@ -1603,12 +1873,29 @@ watch(
     tableData.value = [];
     statData.value = null;
     chartList.value = [];
-    selectedKeys.value = [];
     viewMode.value = 'table';
     resetAiPageContext();
     void loadMeta();
   },
 );
+
+// 同一路由只切换 tenantId 时也必须中止旧作用域并重新加载新租户，包括首屏 meta/列表仍在途的情况
+watch(routeTenantId, (next, prev) => {
+  if (next === prev) return;
+
+  invalidateAsyncScope();
+  pagination.current = 1;
+  pagination.total = 0;
+  Object.keys(searchForm).forEach((key) => delete searchForm[key]);
+  state.tableData = [];
+  state.statData = null;
+  tableData.value = [];
+  statData.value = null;
+  chartList.value = [];
+  resetAiPageContext();
+  // refresh=true 明确要求新租户重新取元数据，避免沿用旧租户在途/缓存结果
+  void loadMeta(true);
+});
 
 // ── 未保存确认（D-04）──
 function copyAddress() {
@@ -1650,6 +1937,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  // 组件卸载后旧页面不得再提交确认或回填；应用级确认框也必须销毁，返回同一地址不能复活
+  invalidateAsyncScope();
   unregisterAiFill?.();
   resetAiPageContext();
   window.removeEventListener('resize', onChartResize);
@@ -1663,6 +1952,48 @@ onBeforeUnmount(() => {
 <style scoped>
 .dynamic-page {
   padding: 0 16px 16px;
+}
+
+.list-page-head {
+  margin-bottom: 12px;
+}
+
+.list-page-title-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.list-page-title {
+  overflow-wrap: anywhere;
+}
+
+.list-page-remark-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  padding-top: 4px;
+}
+
+.list-page-remark {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .list-page-remark-wrap {
+    max-width: 100%;
+    padding-top: 0;
+  }
+
+  .list-page-remark {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .page-loading {

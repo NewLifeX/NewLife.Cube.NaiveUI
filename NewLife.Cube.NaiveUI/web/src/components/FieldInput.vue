@@ -30,6 +30,17 @@
     />
   </div>
 
+  <!-- 大基数用户关联（ItemType=user，含 Map 虚拟关联）：远程模糊选择，提交用户编号 -->
+  <div v-else-if="isUserWidget" class="field-user">
+    <UserSearchSelect
+      :value="value"
+      :disabled="userDisabled"
+      :placeholder="t('search.userHint')"
+      @update:value="onUserValue"
+    />
+    <n-text v-if="clearNotice" type="error" depth="3" class="field-clear-notice">{{ clearNotice }}</n-text>
+  </div>
+
   <n-switch
     v-else-if="widget === 'switch'"
     :value="!!value"
@@ -177,6 +188,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import type { AreaOption, DataField, TimeSpanParts, TimeSpanUnit } from '@newlifex/cube';
 import {
   createAreaCascade,
+  isNumericMapKey,
   joinTimeSpan,
   resolveWidget,
   splitTimeSpan,
@@ -184,11 +196,13 @@ import {
 } from '@newlifex/cube';
 import { t } from '@/utils/i18n';
 import cubeApi from '@/api';
+import { isUserField } from '@/utils/search';
 import IconSelect from '@/components/IconSelect.vue';
 import JsonField from '@/components/JsonField.vue';
 import LovSelect from '@/components/LovSelect.vue';
 import RichTextField from '@/components/RichTextField.vue';
 import UploadField from '@/components/UploadField.vue';
+import UserSearchSelect from '@/components/UserSearchSelect.vue';
 
 const props = defineProps<{
   field: DataField;
@@ -211,6 +225,51 @@ const widget = computed(() => mapping.value.widget);
 const label = computed(() => props.field.displayName || props.field.name);
 
 const isLovWidget = computed(() => ['select', 'lov', 'lovMulti', 'mapSelect'].includes(widget.value));
+
+/** 大基数用户字段（itemType=user）。Map 虚拟关联同样按关联键读写，提交用户编号 */
+const isUserWidget = computed(() => isUserField(props.field));
+
+/**
+ * Map 虚拟字段的 readOnly 描述的是展示名本身，后端 IsEditableFormField 对数值关联键仍允许编辑，
+ * 因此不能把 disabled 直接透传给映射用户控件；非数值/未知键类型保持只读。
+ */
+const isMappedNumericUser = computed(() => isUserWidget.value && !!props.field.mapField && isNumericMapKey(props.field));
+const userDisabled = computed(() => props.disabled === true && !isMappedNumericUser.value);
+
+/** 清空被拒绝时的显式提示；有值时提交仍使用原关联编号 */
+const clearNotice = ref('');
+
+/**
+ * 用户关联值变更。
+ *
+ * 后端 PUT 为部分更新：省略键会保留旧值，显式 null 才清空。
+ * - 普通字段：非 virtual 且 nullable=true 时可安全提交 null；
+ * - 配置页字段（virtual=true）：ConfigController 的 nullable 不可信且整对象绑定，拒绝清空；
+ * - 普通非空键：不能猜 0，拒绝清空并提示；
+ * - Map 虚拟字段：/meta 的 nullable/typeName 属于展示名，关联键可空性未下发，拒绝清空并提示。
+ */
+function onUserValue(v: unknown): void {
+  if (v !== undefined && v !== null) {
+    clearNotice.value = '';
+    emit('update:value', v);
+    return;
+  }
+  // 配置页 ConfigController 会把所有字段 nullable 置 true，且 ObjectController 整对象绑定，不能据此清空
+  if (props.field.virtual === true) {
+    clearNotice.value = t('search.userClearObjectBinding');
+    return;
+  }
+  if (isMappedNumericUser.value) {
+    clearNotice.value = t('search.userClearUnavailable');
+    return;
+  }
+  if (props.field.nullable === true) {
+    clearNotice.value = '';
+    emit('update:value', null);
+    return;
+  }
+  clearNotice.value = t('search.userClearNotNullable');
+}
 
 /** 输入框原生类型：邮箱/电话/网址用浏览器校验，其余文本 */
 const inputType = computed(() => {
@@ -368,5 +427,15 @@ watch(
 
 .field-area {
   width: 100%;
+}
+
+.field-user {
+  width: 100%;
+}
+
+.field-clear-notice {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-small);
 }
 </style>
