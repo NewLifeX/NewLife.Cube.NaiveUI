@@ -294,6 +294,7 @@
             <a v-if="detailLink(field)" :href="detailLink(field)!.href" :target="detailLink(field)!.target">
               {{ detailLink(field)!.text }}
             </a>
+            <pre v-else-if="isJsonField(field)" class="detail-json">{{ formatJsonText(rawFieldValue(detailData, field)) }}</pre>
             <span v-else class="detail-value">{{ formatFieldValue(field, rawFieldValue(detailData, field)) || '-' }}</span>
           </n-descriptions-item>
         </n-descriptions>
@@ -393,10 +394,12 @@ import { registerAiFillTarget } from '@/utils/aiFormBridge';
 import { resetAiPageContext, setAiPageContext } from '@/utils/aiContext';
 import {
   formatFieldValue,
+  formatJsonText,
   isColorField,
   isFileField,
   isIconField,
   isImageField,
+  isJsonField,
   rawFieldValue,
   resolveFieldLink,
 } from '@/utils/format';
@@ -1833,5 +1836,20 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   color: var(--n-text-color-3);
   font-size: 12px;
+}
+
+.detail-json {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--n-border-color, #efeff5);
+  border-radius: 4px;
+  background: var(--n-action-color, #fafafc);
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>
