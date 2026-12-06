@@ -287,14 +287,17 @@
 
     <!-- 详情弹窗 -->
     <n-modal v-model:show="detailVisible" preset="card" :title="t('common.detail')" style="width: 720px; max-width: 96vw">
-      <n-descriptions :column="1" bordered size="small">
-        <n-descriptions-item v-for="field in detailFields" :key="field.name" :label="field.displayName || field.name">
-          <a v-if="detailLink(field)" :href="detailLink(field)!.href" :target="detailLink(field)!.target">
-            {{ detailLink(field)!.text }}
-          </a>
-          <span v-else class="detail-value">{{ formatFieldValue(field, rawFieldValue(detailData, field)) || '-' }}</span>
-        </n-descriptions-item>
-      </n-descriptions>
+      <template v-for="group in detailGroups" :key="group.key">
+        <n-divider v-if="detailGroups.length > 1" title-placement="left">{{ group.category }}</n-divider>
+        <n-descriptions :column="1" bordered size="small">
+          <n-descriptions-item v-for="field in group.fields" :key="field.name" :label="field.displayName || field.name">
+            <a v-if="detailLink(field)" :href="detailLink(field)!.href" :target="detailLink(field)!.target">
+              {{ detailLink(field)!.text }}
+            </a>
+            <span v-else class="detail-value">{{ formatFieldValue(field, rawFieldValue(detailData, field)) || '-' }}</span>
+          </n-descriptions-item>
+        </n-descriptions>
+      </template>
       <template #footer>
         <n-space justify="end">
           <n-button @click="detailVisible = false">{{ t('common.close') }}</n-button>
@@ -572,18 +575,20 @@ const formFields = computed(() => {
   return fields.length ? fields : [...state.addFields, ...state.editFields].map((item) => item.field);
 });
 
-const groups = computed(() => {
-  // 未分类字段归入默认组并置首；默认组键为空串，避免与同名分类合并
+/** 按 Category 分组：未分类字段归入默认组并置首，默认组键为空串，避免与同名分类合并 */
+function groupByCategory(fields: DataField[], filter?: (field: DataField) => boolean) {
   const map = new Map<string, DataField[]>([['', []]]);
-  for (const field of formFields.value) {
-    if (!isFieldVisible(field, formData)) continue;
+  for (const field of fields) {
+    if (filter && !filter(field)) continue;
     const key = field.category?.trim() || '';
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(field);
   }
   if (!map.get('')!.length) map.delete('');
-  return Array.from(map.entries()).map(([key, fields]) => ({ key, category: key || t('common.basicInfo'), fields }));
-});
+  return Array.from(map.entries()).map(([key, groupFields]) => ({ key, category: key || t('common.basicInfo'), fields: groupFields }));
+}
+
+const groups = computed(() => groupByCategory(formFields.value, (field) => isFieldVisible(field, formData)));
 
 const formGroups = computed(() => groups.value);
 
@@ -594,6 +599,7 @@ const detailFields = computed(() => {
   const fields = state.detailFields.map((item) => item.field);
   return fields.length ? fields : allListFields.value;
 });
+const detailGroups = computed(() => groupByCategory(detailFields.value));
 
 // ── 图表 ──
 const chartList = ref<unknown[]>([]);
