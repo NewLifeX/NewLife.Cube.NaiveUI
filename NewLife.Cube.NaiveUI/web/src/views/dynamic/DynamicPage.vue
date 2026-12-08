@@ -195,9 +195,9 @@
           <div class="batch-inner">
             <n-tag type="success" size="small" :bordered="false">{{ t('common.selected', selectedKeys.length) }}</n-tag>
             <span class="caption muted">{{ t('list.selectedKeys', selectedKeysText) }}</span>
-            <n-space v-if="enableField" :size="4">
-              <n-button size="tiny" @click="batchSetEnable(true)">{{ t('list.batchEnable') }}</n-button>
-              <n-button size="tiny" @click="batchSetEnable(false)">{{ t('list.batchDisable') }}</n-button>
+            <n-space v-if="canBatchEnable" :size="4">
+              <n-button size="tiny" :loading="batchEnableLoading" @click="batchSetEnable(true)">{{ t('list.batchEnable') }}</n-button>
+              <n-button size="tiny" :loading="batchEnableLoading" @click="batchSetEnable(false)">{{ t('list.batchDisable') }}</n-button>
             </n-space>
             <n-space v-if="batchToolbar.length" :size="4">
               <n-button v-for="item in batchToolbar" :key="item.name" size="tiny" @click="runToolbarItem(item)">
@@ -361,6 +361,7 @@ import {
   NIcon,
   NPopconfirm,
   NSpace,
+  NSwitch,
   NTag,
   useDialog,
   useMessage,
@@ -463,6 +464,11 @@ interface OperationScope {
 let activeDialog: DialogReactive | null = null;
 let scopeVersion = 0;
 
+/** 字段名按忽略大小写比较（列表字段名与行键名可能大小写不同） */
+function sameFieldName(a: string | undefined, b: string | undefined): boolean {
+  return !!a && !!b && a.toLowerCase() === b.toLowerCase();
+}
+
 function currentScopeKey(): string {
   // 只有路由路径与入口租户会影响列表数据；hash 等纯展示变化不能使在途请求永久失效
   return `${route.path}|tenant:${routeTenantId.value ?? ''}`;
@@ -553,6 +559,9 @@ const tableData = ref<Record<string, unknown>[]>([]);
 const loading = ref(false);
 const dataError = ref('');
 const selectedKeys = ref<DataTableRowKey[]>([]);
+const batchEnableLoading = ref(false);
+/** 行内启停中的行主键：同一行请求未完成前不响应重复点击 */
+const togglingKeys = ref<Set<string | number>>(new Set());
 const pagination = reactive({
   current: 1,
   pageSize: 20,
@@ -741,6 +750,17 @@ const selectedKeysText = computed(() => selectedKeys.value.slice(0, 10).join('�
 const enableField = computed(() =>
   allListFields.value.find((field) => ['enable', 'enabled', 'isenabled'].includes((field.name ?? '').toLowerCase())),
 );
+/** 仅 Boolean Enable 字段支持批量启停（后端 EnableSelect/DisableSelect 只认 Enable） */
+const enableBooleanField = computed(() => {
+  const field = enableField.value;
+  if (!field) return undefined;
+  const type = (field.typeName ?? '').toLowerCase();
+  return type === 'boolean' || type === 'bool' ? field : undefined;
+});
+const canBatchEnable = computed(() => !!enableBooleanField.value && canEdit.value);
+
+/** 行内启用/停用只改 Enable 字段：命中 Boolean Enable 时该列渲染开关 */
+const enableToggleName = computed(() => enableBooleanField.value?.name ?? '');
 const exportFormats = EXPORT_FORMATS;
 const exportOptions = computed(() => exportFormats.map((format) => ({ label: format.label, key: format.key })));
 const developOptions = [
@@ -832,7 +852,7 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
       ellipsis: { tooltip: true },
       sorter: field.virtual !== true,
       fixed: (field.fixed as any) ?? (columnPrefs.value.fixed?.some((name) => name.toLowerCase() === field.name.toLowerCase()) ? 'left' : undefined),
-      className: field.virtual ? 'cell-virtual' : undefined,
+      className: field.virtual ? 'cell-virtual' : !field.virtual && sameFieldName(field.name, enableToggleName.value) ? 'cell-enable' : undefined,
       render: (row: Record<string, unknown>) => cellRender(field, row),
     };
   });
@@ -860,6 +880,42 @@ const rowKeyName = computed(() => {
 
 // NaiveUI 的 row-key 只接受函数；按行实际返回的 Id 键名取主键
 const rowKey = (row: Record<string, unknown>) => (row[rowKeyName.value] as string | number) ?? '';
+
+/** 读取行主键：优先 Id，其次当前页识别到的主键键名 */
+function rowIdOf(row: Record<string, unknown>): string | number | undefined {
+  const id = readRowId(row);
+  if (id != null) return id;
+  const value = row[rowKeyName.value];
+  return typeof value === 'string' || typeof value === 'number' ? value : undefined;
+}
+
+// ── 行内启用/停用 ──
+/** 只提交主键与 Enable，不整行回写：避免旧行数据覆盖其它字段 */
+async function toggleRowEnable(row: Record<string, unknown>, next: boolean) {
+  const field = enableBooleanField.value;
+  const id = rowIdOf(row);
+  if (!field || id == null || !canEdit.value || !hasTenantScopeForDangerous()) return;
+  if (togglingKeys.value.has(id)) return;
+
+  const record: Record<string, unknown> = {};
+  for (const key of Object.keys(row)) {
+    if (key.toLowerCase() === 'id') record[key] = row[key];
+  }
+  record[field.name] = next;
+
+  const scope = captureScope();
+  togglingKeys.value.add(id);
+  try {
+    await cubeApi.page.update(typePath.value, record, id);
+    if (!isScopeCurrent(scope)) return;
+    message.success(t('common.success'));
+    await loadData();
+  } catch (ex) {
+    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
+  } finally {
+    togglingKeys.value.delete(id);
+  }
+}
 
 // ── 单元格渲染（C-03 / C-13）──
 function cellRender(field: DataField, record: Record<string, unknown>) {
@@ -928,6 +984,17 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
   }
   if (field.typeName === 'Boolean' || field.typeName === 'bool') {
     const truthy = value === true || value === 'true' || value === 1 || value === '1';
+    // 行内启用/停用：只有 Enable 列可点，其余布尔列仍用标签展示；无修改权限时只读
+    if (!field.virtual && sameFieldName(field.name, enableToggleName.value)) {
+      const rowId = rowIdOf(record);
+      return h(NSwitch, {
+        size: 'small',
+        value: truthy,
+        loading: rowId != null && togglingKeys.value.has(rowId),
+        disabled: !canEdit.value,
+        onUpdateValue: (next: boolean) => void toggleRowEnable(record, next),
+      });
+    }
     return h(NTag, { size: 'small', bordered: false, type: truthy ? 'success' : 'default' }, { default: () => text || t('common.no') });
   }
   return h('span', { class: semantic }, text);
@@ -1436,25 +1503,44 @@ function handleBatchDelete() {
   });
 }
 
-/** 批量启用/停用：仅当列表存在布尔 Enable 字段 */
-async function batchSetEnable(enable: boolean) {
-  const field = enableField.value;
-  if (!field || !selectedKeys.value.length || !hasTenantScopeForDangerous()) return;
+/** 批量启用/停用：走后端共享接口 enableSelect/disableSelect，keys 逗号分隔 */
+function batchSetEnable(enable: boolean) {
+  const field = enableBooleanField.value;
+  const keys = [...selectedKeys.value] as (string | number)[];
+  if (!field || !keys.length || !canBatchEnable.value || !hasTenantScopeForDangerous()) return;
   const scope = captureScope();
   const type = typePath.value;
-  const keys = [...selectedKeys.value];
-  try {
-    for (const key of keys) {
-      if (!isScopeCurrent(scope)) return;
-      await logic.update_(type, { [field.name]: enable });
-    }
-    if (!isScopeCurrent(scope)) return;
-    message.success(t('common.success'));
-    selectedKeys.value = [];
-    await loadData();
-  } catch (ex) {
-    if (isScopeCurrent(scope)) message.error(ex instanceof Error ? ex.message : t('common.failed'));
-  }
+  showScopedDialog({
+    title: enable ? t('list.batchEnable') : t('list.batchDisable'),
+    content: enable
+      ? t('list.confirmBatchEnable', keys.length)
+      : t('list.confirmBatchDisable', keys.length),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: async () => {
+      // 确认框打开后切换租户：作废旧操作，绝不再按新租户执行
+      if (!isScopeCurrent(scope)) return false;
+      batchEnableLoading.value = true;
+      try {
+        const res = await cubeApi.client.post<unknown>(`${type}/${enable ? 'enableSelect' : 'disableSelect'}`, { keys: keys.join(',') });
+        if (!isScopeCurrent(scope)) return false;
+        const envelope = readApiEnvelope(res);
+        const code = envelope?.code;
+        if (code !== undefined && code !== 0 && code !== 200) throw new Error(envelope?.message || t('common.invalidResponse'));
+        message.success(envelope?.message || t('common.success'));
+        selectedKeys.value = [];
+        await loadData();
+      } catch (ex) {
+        if (isScopeCurrent(scope)) {
+          const envelope = readApiEnvelope((ex as { response?: unknown })?.response) ?? readApiEnvelope(ex);
+          message.error(envelope?.message || (ex instanceof Error ? ex.message : '') || t('common.failed'));
+        }
+      } finally {
+        if (isScopeCurrent(scope)) batchEnableLoading.value = false;
+      }
+      return true;
+    },
+  });
 }
 
 // ── 删除全部（C-08）──

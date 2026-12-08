@@ -1936,3 +1936,12 @@ export function useI18n() {
 
 
 
+  'common.invalidResponse': '响应无效',
+  'list.confirmBatchEnable': '确定启用选中的 {0} 项？',
+  'list.confirmBatchDisable': '确定停用选中的 {0} 项？',
+  'common.invalidResponse': '回應無效',
+  'list.confirmBatchEnable': '確定啟用選取的 {0} 項？',
+  'list.confirmBatchDisable': '確定停用選取的 {0} 項？',
+  'common.invalidResponse': 'Invalid response',
+  'list.confirmBatchEnable': 'Enable {0} selected item(s)?',
+  'list.confirmBatchDisable': 'Disable {0} selected item(s)?',
