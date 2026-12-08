@@ -10,7 +10,7 @@
  */
 import type { DataField } from '@newlifex/cube';
 import { t } from './i18n';
-import { isMapKeyField, resolveMapSearchPlan, type SearchField } from './mapSearch';
+import { isMapKeyField, isPlainNumericSearch, resolveMapSearchPlan, type SearchField } from './mapSearch';
 
 /** 是否关键字字段 */
 export function isKeywordField(field: DataField): boolean {
@@ -164,8 +164,9 @@ export function searchControlOf(field: DataField): SearchControl {
     ['int16', 'int32', 'int64', 'uint16', 'uint32', 'uint64', 'byte', 'sbyte', 'single', 'double', 'decimal', 'float'].includes(typeName) ||
     ['number', 'money', 'percent', 'percentage', 'gmk'].includes(itemType)
   ) {
-    // 无数据源、无映射的纯数值列：区间查询对运维无意义，按约定不渲染该搜索项
-    return 'none';
+    // 显式声明数值控件的列仍按数值查询；裸数值列（无 itemType、无数据源、无映射）
+    // 区间查询对运维无意义，按约定不渲染该搜索项
+    return isPlainNumericSearch(field as SearchField) ? 'none' : 'number';
   }
   return 'text';
 }

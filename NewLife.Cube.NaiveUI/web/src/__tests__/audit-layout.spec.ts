@@ -12,6 +12,13 @@ describe('列用途判定（SPA-66r）', () => {
     expect(columnPurpose('Action', 'String')).toMatchObject({ purpose: 'action' });
     expect(columnPurpose('Name', 'String')).toMatchObject({ purpose: 'default' });
   });
+
+  it('业务状态列与字典结论列不按审计结论处理', () => {
+    // Status 是业务状态（1=待付款…），不能渲染成「成功」
+    expect(columnPurpose('Status', 'Int32')).toMatchObject({ purpose: 'default', isResult: false });
+    // 带数据字典的 Success/Result 同样走字典展示
+    expect(columnPurpose('Success', 'Int32', true)).toMatchObject({ purpose: 'default', isResult: false });
+  });
 });
 
 describe('审计页列宽建议', () => {

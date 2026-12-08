@@ -37,6 +37,9 @@ const NUMERIC_TYPES = new Set([
   'int16', 'int32', 'int64', 'uint16', 'uint32', 'uint64', 'byte', 'sbyte', 'single', 'double', 'decimal', 'float',
 ]);
 
+/** 显式声明数值控件的 ItemType：这类列需要区间/数值输入，不能当作「纯数值列」隐藏 */
+const NUMERIC_ITEM_TYPES = new Set(['number', 'money', 'percent', 'percentage', 'gmk', 'decimal']);
+
 /** 大小写容错读取：先精确命中，再按忽略大小写匹配（后端可能返回 PascalCase 或 camelCase） */
 function pick<T>(source: Record<string, unknown>, name: string): T | undefined {
   if (name in source) return source[name] as T;
@@ -107,6 +110,9 @@ export function isPlainNumericSearch(field: SearchField): boolean {
   const itemType = (field.itemType ?? '').trim().toLowerCase();
   if (['user', 'area', 'area1', 'area2', 'area3', 'area4'].includes(itemType)) return false;
   if (itemType.startsWith('area') || itemType.startsWith('timespan')) return false;
+  // 显式声明为数值控件的列（number/money/percent/gmk）已由调用方处理成区间/数值输入，
+  // 这里只拦「裸数值列」：没有 itemType 提示、没有数据源、没有映射。
+  if (NUMERIC_ITEM_TYPES.has(itemType)) return false;
   const typeName = (field.typeName ?? '').trim().toLowerCase();
   return NUMERIC_TYPES.has(typeName);
 }

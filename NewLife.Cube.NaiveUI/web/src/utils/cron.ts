@@ -45,6 +45,17 @@ export const CRON_WEEK_MAP: Record<string, string> = {
   SAT: '6',
 };
 
+/** 完整星期单词也接受（后端按整词查表，前端不能把 FRIDAY 截成 5DAY） */
+const CRON_WEEK_FULL: Record<string, string> = {
+  SUNDAY: '0',
+  MONDAY: '1',
+  TUESDAY: '2',
+  WEDNESDAY: '3',
+  THURSDAY: '4',
+  FRIDAY: '5',
+  SATURDAY: '6',
+};
+
 /** 数字星期 → 词条键 */
 const WEEK_LABEL_KEYS: Record<string, string> = {
   '0': 'cron.weekSun',
@@ -57,13 +68,19 @@ const WEEK_LABEL_KEYS: Record<string, string> = {
 };
 
 /**
- * 把星期一段里的英文缩写替换成数字，支持区间与枚举写法。
+ * 把星期一段里的英文单词替换成数字，支持区间、枚举与 `MON#2` 这类写法。
+ *
+ * 按整段字母匹配（而不是固定 3 个字符），既能识别 `MON` 也能识别 `FRIDAY`；
+ * 无法识别的单词原样保留，交给后端报错，而不是拼出一个非法表达式。
  *
  * @param part 第六段原文，如 `MON-FRI`、`MON,WED`、`1-5`
  * @returns 归一后的字符串，如 `1-5`、`1,3`
  */
 export function normalizeWeekSegment(part: string): string {
-  return (part ?? '').replace(/[A-Za-z]{3}/g, (word) => CRON_WEEK_MAP[word.toUpperCase()] ?? word);
+  return (part ?? '').replace(/[A-Za-z]+/g, (word) => {
+    const upper = word.toUpperCase();
+    return CRON_WEEK_MAP[upper] ?? CRON_WEEK_FULL[upper] ?? word;
+  });
 }
 
 /**

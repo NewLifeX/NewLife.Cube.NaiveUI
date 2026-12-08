@@ -920,24 +920,37 @@ function columnRange(field: DataField) {
   return resolveColumnWidthRange(field as SearchField, resolveColumnWidth(field));
 }
 
+/** 字段是否带数据字典（字典列按普通枚举展示，不参与审计结论/详情语义） */
+function hasDict(field: DataField): boolean {
+  return !!field.dataSource && Object.keys(field.dataSource).length > 0;
+}
+
+/** 字段是否为布尔类型 */
+function isBooleanType(field: DataField): boolean {
+  const type = (field.typeName ?? '').trim().toLowerCase();
+  return type === 'boolean' || type === 'bool';
+}
+
 /**
  * 审计页列宽（SPA-66r）。
  *
  * 结论列窄而醒目、详情列最宽；后端已声明区间的列不覆盖，尊重服务端配置。
- * 只有看起来像审计日志的页面（有结论列或详情列）才补充默认区间，普通列表不受影响。
+ * 只有看起来像审计日志的页面（布尔结论列或详情列）才补充默认区间，普通列表不受影响。
  */
 const auditColumns = computed(() => {
   const widths = new Map<string, { minWidth: number; columnMaxWidth: number }>();
   const fields = displayFields.value;
   const hasAuditShape = fields.some((field) => {
-    const purpose = columnPurpose(field.name, field.typeName);
-    return purpose.isResult || purpose.isDetail;
+    const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
+    return (purpose.isResult && isBooleanType(field)) || purpose.isDetail;
   });
   if (!hasAuditShape) return widths;
   for (const field of fields) {
     const meta = field as SearchField;
     const declared = meta.minWidth !== undefined || meta.columnMaxWidth !== undefined;
-    const width = auditColumnWidth(field.name, field.typeName, declared);
+    // 结论列只给布尔结论补默认宽度，业务状态列保持原样
+    const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
+    const width = purpose.isResult && !isBooleanType(field) ? undefined : auditColumnWidth(field.name, field.typeName, declared);
     if (width) widths.set(field.name.toLowerCase(), width);
   }
   return widths;
@@ -949,7 +962,7 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
     const label = field.header || field.displayName || field.name;
     // 列宽：后端声明 minWidth/columnMaxWidth 的列按内容自适应（SPA-21s），未声明的沿用共享包规则
     const range = columnRange(field);
-    const purpose = columnPurpose(field.name, field.typeName);
+    const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
     const audit = auditColumns.value.get(field.name.toLowerCase());
     const minWidth = audit ? audit.minWidth : range.minWidth;
     const maxWidth = audit ? audit.columnMaxWidth : range.maxWidth;
@@ -1050,9 +1063,10 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
   const value = rawFieldValue(record, field);
   const semantic = resolveCellClass(field, record);
 
-  // 审计结论列优先于自定义渲染器/链接：成功失败必须一眼可辨（SPA-66r）
-  const purpose = columnPurpose(field.name, field.typeName);
-  if (purpose.isResult) {
+  // 审计结论列优先于自定义渲染器/链接：成功失败必须一眼可辨（SPA-66r）。
+  // 只认布尔结论列，且跳过带自定义渲染器的字段，避免误伤业务状态列。
+  const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
+  if (purpose.isResult && isBooleanType(field) && !field.view) {
     const result = auditResultOf(value);
     if (result !== 'unknown') {
       const success = result === 'success';
@@ -1144,7 +1158,7 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
     return h('code', { class: ['cell-mono', semantic] }, text);
   }
   // 详情列给足宽度并允许悬浮看全文（列本身已 ellipsis）
-  if (columnPurpose(field.name, field.typeName).isDetail && text) {
+  if (columnPurpose(field.name, field.typeName, hasDict(field)).isDetail && text) {
     return h('span', { class: ['cell-detail', semantic], title: text }, text);
   }
   return h('span', { class: semantic }, text);

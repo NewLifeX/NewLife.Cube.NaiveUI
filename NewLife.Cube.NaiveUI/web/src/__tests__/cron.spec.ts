@@ -31,6 +31,16 @@ describe('Cron 表达式归一（SPA-34r）', () => {
     expect(normalizeCron('0 MON')).toBe('0 MON');
   });
 
+  it('整段字母匹配：完整单词不会被截断成半截数字', () => {
+    // 按固定 3 字符替换会把 FRIDAY 变成 5DAY，产生非法表达式
+    expect(normalizeWeekSegment('FRIDAY')).toBe('5');
+    expect(normalizeWeekSegment('MONDAY-FRIDAY')).toBe('1-5');
+    expect(normalizeWeekSegment('WED#2')).toBe('3#2');
+    expect(normalizeWeekSegment('TUE2')).toBe('22');
+    // 无法识别的单词原样保留，交由后端报错
+    expect(normalizeWeekSegment('FUNDAY')).toBe('FUNDAY');
+  });
+
   it('拆段固定六项，缺失补通配符', () => {
     expect(splitCron('0 0 9 * * 1')).toEqual(['0', '0', '9', '*', '*', '1']);
     expect(splitCron('0 0 9')).toEqual(['0', '0', '9', '*', '*', '*']);

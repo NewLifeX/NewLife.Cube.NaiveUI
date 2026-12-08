@@ -19,9 +19,8 @@ export interface ColumnPurposeInfo {
   /** 是否为详情列（长文本，需要宽） */
   isDetail: boolean;
 }
-
-/** 结论列字段名（日志表的 Success 为布尔，其余为语义名兜底） */
-const RESULT_NAMES = new Set(['success', 'issuccess', 'result', 'status']);
+/** 结论列字段名：审计日志用布尔 Success 表示结论，其余状态列只在无数据源时才按结论着色 */
+const RESULT_NAMES = new Set(['success', 'issuccess', 'result']);
 
 /** 详情列字段名 */
 const DETAIL_NAMES = new Set(['remark', 'detail', 'details', 'message', 'content', 'trace', 'description']);
@@ -36,16 +35,18 @@ const ACTION_NAMES = new Set(['action', 'operation', 'method', 'category']);
  * 判定列的用途。
  *
  * 只按字段名与类型判定，不依赖具体页面：结论列是布尔语义的 Success/Result，
- * 详情列是长文本字段，其余按默认处理。
+ * 详情列是长文本字段，其余按默认处理。业务状态列（Status + 数据字典）不是结论列，
+ * 否则「待付款」会被渲染成「成功」。
  *
  * @param name 字段名（大小写不敏感）
  * @param typeName CLR 类型名
+ * @param hasDataSource 是否带数据字典（枚举/字典列按普通字典展示）
  * @returns 用途信息
  */
-export function columnPurpose(name: string, typeName?: string): ColumnPurposeInfo {
+export function columnPurpose(name: string, typeName?: string, hasDataSource = false): ColumnPurposeInfo {
   const key = (name ?? '').trim().toLowerCase();
   const type = (typeName ?? '').trim().toLowerCase();
-  if (RESULT_NAMES.has(key)) {
+  if (RESULT_NAMES.has(key) && !hasDataSource) {
     return { purpose: 'result', isResult: true, isDetail: false };
   }
   if (DETAIL_NAMES.has(key)) {

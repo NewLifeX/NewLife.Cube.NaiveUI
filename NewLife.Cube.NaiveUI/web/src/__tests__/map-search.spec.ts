@@ -61,6 +61,14 @@ describe('关联字段的搜索方案', () => {
     expect(isPlainNumericSearch(field({ name: 'RoleId', typeName: 'Int32', dataSource: { '1': '甲' } }))).toBe(false);
     expect(isPlainNumericSearch(field({ name: 'UserId', typeName: 'String' }))).toBe(false);
   });
+
+  it('显式声明数值控件的 ItemType（money/percent/number）不算纯数值列', () => {
+    // 这类列需要区间输入，不能被当作「无意义数值列」隐藏
+    expect(isPlainNumericSearch(field({ name: 'Amount', typeName: 'Decimal', itemType: 'money' }))).toBe(false);
+    expect(isPlainNumericSearch(field({ name: 'Score', typeName: 'Int32', itemType: 'number' }))).toBe(false);
+    expect(searchControlOf(field({ name: 'Amount', typeName: 'Decimal', itemType: 'money' }))).toBe('number');
+    expect(searchControlOf(field({ name: 'Score', typeName: 'Int32', itemType: 'number' }))).toBe('number');
+  });
 });
 
 describe('远程检索请求与提交值', () => {
