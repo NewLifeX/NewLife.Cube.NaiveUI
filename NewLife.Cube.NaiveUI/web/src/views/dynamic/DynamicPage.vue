@@ -137,15 +137,12 @@
               </template>
               {{ t('common.refresh') }}
             </n-button>
-            <n-button-group>
-              <n-button :type="viewMode === 'table' ? 'primary' : 'default'" size="small" @click="viewMode = 'table'">
-                {{ t('list.viewTable') }}
-              </n-button>
-              <n-button :type="viewMode === 'chart' ? 'primary' : 'default'" size="small" @click="toggleView">
-                {{ t('list.viewChart') }}
-              </n-button>
-            </n-button-group>
-            <ColumnSetting
+          <n-radio-group v-model:value="viewMode" size="small" class="list-view-switch">
+            <n-radio-button value="table">{{ t('list.viewTable') }}</n-radio-button>
+            <!-- 图表入口只在 /charts 有数据时出现（SPA-30r），避免每个列表多一个空入口 -->
+            <n-radio-button v-if="hasCharts" value="chart">{{ t('list.viewChart') }}</n-radio-button>
+          </n-radio-group>
+          <ColumnSetting
               v-if="allListFields.length"
               v-model="columnPrefs"
               :fields="allListFields"
@@ -360,6 +357,8 @@ import {
   NButton,
   NIcon,
   NPopconfirm,
+  NRadioButton,
+  NRadioGroup,
   NSpace,
   NSwitch,
   NTag,
@@ -395,6 +394,22 @@ import {
   type PageState,
   type ToolbarItem,
 } from '@newlifex/cube';
+import { use, registerMap } from 'echarts/core';
+import type { EChartsType } from 'echarts/core';
+import { BarChart, LineChart, PieChart, ScatterChart, MapChart, EffectScatterChart, BoxplotChart, CandlestickChart } from 'echarts/charts';
+import {
+  GridComponent,
+  LegendComponent,
+  TitleComponent,
+  TooltipComponent,
+  VisualMapComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+import { hasChartData, initialMapZoom, isChinaMapRegistered, isMapChart, mapProvinceNames, normalizeMapOption, setChinaMapRegistered, type ChartOptionLike } from '@/utils/chart';
+import { CHINA_MAP_NAME } from '@/utils/chinaMap';
+import { resolveColumnWidthRange, shouldEllipsisColumn } from '@/utils/columnWidth';
+import { columnPurpose, auditResultOf, auditColumnWidth } from '@/utils/auditLayout';
+import type { SearchField } from '@/utils/mapSearch';
 import * as echarts from 'echarts';
 import cubeApi from '@/api';
 import { useUserStore } from '@/stores/user';
@@ -725,6 +740,66 @@ const detailGroups = computed(() => groupByCategory(detailFields.value));
 const chartList = ref<unknown[]>([]);
 const chartInstances = ref<any[]>([]);
 let chartTimer: ReturnType<typeof setTimeout> | null = null;
+/** 图表数据是否可用：挂载时探测 `/charts`，无数据不显示图表入口（SPA-30r） */
+const hasCharts = ref(false);
+
+/** 后端 `charts` 用到的图型都要注册，否则对应图表渲染成空白（MVC 用完整包，这里按需注册） */
+use([
+  TitleComponent,
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  VisualMapComponent,
+  BarChart,
+  LineChart,
+  PieChart,
+  ScatterChart,
+  MapChart,
+  EffectScatterChart,
+  BoxplotChart,
+  CandlestickChart,
+  CanvasRenderer,
+]);
+
+/** 离线地图 GeoJSON：随仓库发布的静态资产，绝不请求在线地图服务 */
+async function ensureChinaMap(): Promise<boolean> {
+  if (isChinaMapRegistered()) return true;
+  try {
+    const base = (import.meta.env.BASE_URL ?? '/').replace(/\/+$/, '');
+    const res = await fetch(`${base}/geo/${CHINA_MAP_NAME}.json`, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error(String(res.status));
+    const geo = await res.json();
+    registerMap(CHINA_MAP_NAME, geo);
+    setChinaMapRegistered(true);
+    return true;
+  } catch {
+    message.warning(t('listChart.mapFailed'));
+    return false;
+  }
+}
+
+/**
+ * 单个图表 option：地图系列先归一省份名，再在数据点较少时设置初始缩放。
+ *
+ * 后端下发的 option 本身就是 ECharts 配置（部分包装在 `{ option }` 里），两条路径都兼容。
+ *
+ * @param item 后端图表项
+ * @returns 可直接 setOption 的配置
+ */
+function prepareChartOption(item: unknown): ChartOptionLike {
+  const option = normalizeMapOption(item);
+  if (!isMapChart(item)) return option;
+  const series = Array.isArray(option.series) ? option.series : [];
+  // 地图系列允许通过 `zoom` 控制初始视角；数据点少时放大，避免几个省份缩成小点
+  const zoom = initialMapZoom(mapProvinceNames(item).length);
+  return {
+    ...option,
+    series: series.map((one) => {
+      const entry = one as Record<string, unknown>;
+      return entry?.type === 'map' ? { ...entry, zoom } : one;
+    }),
+  };
+}
 
 /** M3 自定义页：后端 ui.view 命中已注册渲染器时整页替换列表（C-13） */
 const pageRenderer = computed(() => getPageRenderer(String(state.ui?.view ?? '') || null));
@@ -840,19 +915,63 @@ function onColumnPrefsChange(prefs: ColumnPrefs) {
   void cubeApi.config.savePageSetting('columns', typePath.value, { ...prefs }).catch(() => undefined);
 }
 
+/** 列宽约束（SPA-21s）：后端声明 minWidth/columnMaxWidth 的列按内容自适应，未声明的回退共享包估算 */
+function columnRange(field: DataField) {
+  return resolveColumnWidthRange(field as SearchField, resolveColumnWidth(field));
+}
+
+/**
+ * 审计页列宽（SPA-66r）。
+ *
+ * 结论列窄而醒目、详情列最宽；后端已声明区间的列不覆盖，尊重服务端配置。
+ * 只有看起来像审计日志的页面（有结论列或详情列）才补充默认区间，普通列表不受影响。
+ */
+const auditColumns = computed(() => {
+  const widths = new Map<string, { minWidth: number; columnMaxWidth: number }>();
+  const fields = displayFields.value;
+  const hasAuditShape = fields.some((field) => {
+    const purpose = columnPurpose(field.name, field.typeName);
+    return purpose.isResult || purpose.isDetail;
+  });
+  if (!hasAuditShape) return widths;
+  for (const field of fields) {
+    const meta = field as SearchField;
+    const declared = meta.minWidth !== undefined || meta.columnMaxWidth !== undefined;
+    const width = auditColumnWidth(field.name, field.typeName, declared);
+    if (width) widths.set(field.name.toLowerCase(), width);
+  }
+  return widths;
+});
+
 // ── 表格列 ──
 const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
   const list: DataTableColumns<Record<string, unknown>> = displayFields.value.map((field) => {
     const label = field.header || field.displayName || field.name;
+    // 列宽：后端声明 minWidth/columnMaxWidth 的列按内容自适应（SPA-21s），未声明的沿用共享包规则
+    const range = columnRange(field);
+    const purpose = columnPurpose(field.name, field.typeName);
+    const audit = auditColumns.value.get(field.name.toLowerCase());
+    const minWidth = audit ? audit.minWidth : range.minWidth;
+    const maxWidth = audit ? audit.columnMaxWidth : range.maxWidth;
     return {
       title: virtualHeader(field, label, t('list.virtual')),
       key: field.name,
-      width: resolveColumnWidth(field),
+      width: audit ? undefined : range.width,
+      minWidth,
+      maxWidth,
       align: resolveColumnAlign(field),
+      // 声明上限的列超过上限后省略，悬浮提示看全文；未声明的列保持原省略行为
       ellipsis: { tooltip: true },
       sorter: field.virtual !== true,
-      fixed: (field.fixed as any) ?? (columnPrefs.value.fixed?.some((name) => name.toLowerCase() === field.name.toLowerCase()) ? 'left' : undefined),
-      className: field.virtual ? 'cell-virtual' : !field.virtual && sameFieldName(field.name, enableToggleName.value) ? 'cell-enable' : undefined,
+      fixed: (field as any).fixed ?? (columnPrefs.value.fixed?.some((name) => name.toLowerCase() === field.name.toLowerCase()) ? 'left' : undefined),
+      className: [
+        field.virtual ? 'cell-virtual' : '',
+        !field.virtual && sameFieldName(field.name, enableToggleName.value) ? 'cell-enable' : '',
+        // 审计页：结论列加粗醒目（SPA-66r）
+        purpose.isResult ? 'cell-audit-result' : '',
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined,
       render: (row: Record<string, unknown>) => cellRender(field, row),
     };
   });
@@ -868,8 +987,17 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
   return list;
 });
 
+/**
+ * 表格最小总宽：定宽列取宽度，区间列取最小宽度，其余按 140 估算。
+ *
+ * 声明 `minWidth` 的列（SPA-21s）必须计入，否则文字较多的列会被压到无法阅读。
+ */
 const tableScrollX = computed(() =>
-  columns.value.reduce((sum, col) => sum + (typeof col.width === 'number' ? col.width : 140), 0),
+  columns.value.reduce((sum, col) => {
+    if (typeof col.width === 'number') return sum + col.width;
+    if (typeof col.minWidth === 'number') return sum + col.minWidth;
+    return sum + 140;
+  }, 0),
 );
 
 const rowKeyName = computed(() => {
@@ -921,6 +1049,20 @@ async function toggleRowEnable(row: Record<string, unknown>, next: boolean) {
 function cellRender(field: DataField, record: Record<string, unknown>) {
   const value = rawFieldValue(record, field);
   const semantic = resolveCellClass(field, record);
+
+  // 审计结论列优先于自定义渲染器/链接：成功失败必须一眼可辨（SPA-66r）
+  const purpose = columnPurpose(field.name, field.typeName);
+  if (purpose.isResult) {
+    const result = auditResultOf(value);
+    if (result !== 'unknown') {
+      const success = result === 'success';
+      return h(
+        NTag,
+        { size: 'small', bordered: false, type: success ? 'success' : 'error', class: 'cell-audit-tag' },
+        { default: () => t(success ? 'list.logResultSuccess' : 'list.logResultFailed') },
+      );
+    }
+  }
 
   // 自定义渲染器（字段 view 或 preset renderer）
   const renderer = resolveCellRenderer(field.view);
@@ -996,6 +1138,14 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
       });
     }
     return h(NTag, { size: 'small', bordered: false, type: truthy ? 'success' : 'default' }, { default: () => text || t('common.no') });
+  }
+  // Cron 字段：列表里按等宽字体展示，方便核对段数
+  if ((field.itemType ?? '').trim().toLowerCase() === 'cron' && text) {
+    return h('code', { class: ['cell-mono', semantic] }, text);
+  }
+  // 详情列给足宽度并允许悬浮看全文（列本身已 ellipsis）
+  if (columnPurpose(field.name, field.typeName).isDetail && text) {
+    return h('span', { class: ['cell-detail', semantic], title: text }, text);
   }
   return h('span', { class: semantic }, text);
 }
@@ -1139,13 +1289,27 @@ async function loadData() {
   }
 }
 
+/**
+ * 加载图表数据。
+ *
+ * 挂载时调用一次探测 `{prefix}/charts`：无数据时 `hasCharts=false`，工具栏不显示图表按钮，
+ * 避免每个列表都多一个点了才告诉你「暂无图表」的空入口（SPA-30r）。
+ *
+ * @param scope 操作作用域（路由切换后丢弃旧结果）
+ */
 async function loadChartData(scope?: OperationScope) {
   try {
     const charts = await logic.loadChart(typePath.value);
     if (scope && !isScopeCurrent(scope)) return;
     chartList.value = normalizeChartList(charts);
+    hasCharts.value = hasChartData(chartList.value);
+    // 有地图图表时提前注册 GeoJSON，切换视图即可渲染，不必等到点开图表再等加载
+    if (hasCharts.value && chartList.value.some((item) => isMapChart(item))) void ensureChinaMap();
   } catch {
-    if (!scope || isScopeCurrent(scope)) chartList.value = [];
+    if (!scope || isScopeCurrent(scope)) {
+      chartList.value = [];
+      hasCharts.value = false;
+    }
   }
 }
 
@@ -1264,9 +1428,9 @@ function setChartRef(el: HTMLElement | null, idx: number) {
   if (chartTimer) clearTimeout(chartTimer);
   chartTimer = setTimeout(() => {
     if (chartInstances.value[idx]) chartInstances.value[idx].dispose();
-    const instance = markRaw(echarts.init(el));
-    const option = chartList.value[idx] as { option?: unknown } | undefined;
-    instance.setOption((option?.option ?? option ?? {}) as any);
+    const instance = markRaw(echarts.init(el)) as EChartsType;
+    const item = chartList.value[idx];
+    instance.setOption(prepareChartOption(item) as any);
     chartInstances.value[idx] = instance;
     chartTimer = null;
   }, 0);

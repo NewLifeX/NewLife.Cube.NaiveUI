@@ -1,0 +1,39 @@
+china.json — 中国省级行政区 GeoJSON（离线地图数据）
+
+来源
+----
+包名：china-geojson
+版本：1.0.0
+作者：sima.zhang1990@gmail.com
+仓库：https://github.com/antvis/china-geojson
+文件：src/geojson/china.json
+
+许可
+----
+MIT License
+
+Copyright (c) AntV / china-geojson contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+使用说明
+--------
+本文件随前端静态资源发布（public/geo/china.json），运行时只按相对路径加载，
+不请求任何在线地图服务。省名为简称（如「北京」「内蒙古」），前端用
+src/utils/chinaMap.ts 的 toProvinceShortName 把地区库全称归一后再对照着色。

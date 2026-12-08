@@ -263,6 +263,20 @@ code,
   background: var(--bg-fill);
 }
 
+/* 审计页（SPA-66r）：结论列加粗醒目，详情列允许长文本换行阅读 */
+.cell-audit-result {
+  font-weight: 600;
+}
+
+.cell-audit-tag {
+  font-weight: 600;
+}
+
+.cell-detail {
+  display: block;
+  line-height: 1.5;
+}
+
 .cell-tags {
   display: inline-flex;
   flex-wrap: wrap;

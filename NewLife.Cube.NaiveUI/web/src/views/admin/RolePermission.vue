@@ -35,11 +35,21 @@
       <div class="perm-head">
         <n-tag type="success" :bordered="false">{{ t('admin.granted', grantedCount) }}</n-tag>
         <n-tag :bordered="false">{{ t('admin.totalBits', totalBits) }}</n-tag>
+        <!-- SPA-49r：整菜单快捷操作，一次性作用到整棵树 -->
+        <n-space :size="4" class="perm-bulk">
+          <n-button size="tiny" :disabled="!roleId || restricted" @click="applyBulk('all')">{{ t('role.grantAll') }}</n-button>
+          <n-button size="tiny" :disabled="!roleId" @click="applyBulk('read')">{{ t('role.grantReadOnly') }}</n-button>
+          <n-button size="tiny" :disabled="!roleId" @click="applyBulk('none')">{{ t('role.revokeAll') }}</n-button>
+        </n-space>
         <span class="caption muted">
           {{ t('admin.expandAll') }} / {{ t('admin.collapseAll') }} ·
           {{ rows.length }} {{ t('admin.menuLabel') }}
         </span>
       </div>
+      <!-- 受限模式（租户管理员）：只能改动自己拥有的权限位，必须说明清楚 -->
+      <n-alert v-if="restricted" type="info" :bordered="false" class="perm-restricted" data-testid="perm-restricted-hint">
+        {{ t('role.restrictedHint') }}
+      </n-alert>
       <n-data-table
         size="small"
         :columns="columns"
@@ -62,10 +72,40 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { NButton, NCheckbox, NDataTable, NIcon, NTag, useMessage, type DataTableColumns } from 'naive-ui';
+import { NButton, NCheckbox, NDataTable, NIcon, NSpace, NTag, useMessage, type DataTableColumns } from 'naive-ui';
 import { ChevronForwardOutline, ChevronDownOutline } from '@vicons/ionicons5';
 import cubeApi from '@/api';
 import { t } from '@/utils/i18n';
+import {
+  applyPermissionBulk,
+  flattenPermissionTree,
+  type PermissionBulkKind,
+  type PermissionNode,
+} from '@/utils/permissionTree';
+
+/**
+ * 批量操作使用的整棵树快照。
+ *
+ * 受限模式下，后端只下发自己拥有的权限位，而 `granted` 仍包含系统管理员授予的其它位；
+ * 这些位不能出现在批量操作的输入里（否则会被当作可编辑范围），
+ * 因此输入快照的 flags 只保留自己拥有的位，再交给纯函数计算。
+ *
+ * @param nodes 当前权限树
+ * @returns 仅含自己可授予位的权限树
+ */
+function restrictedSnapshot(nodes: PermNode[]): PermissionNode[] {
+  return nodes.map((node) => {
+    const owned = ownedById.get(node.id) ?? 0;
+    return {
+      id: node.id,
+      name: node.name,
+      displayName: node.displayName,
+      flags: (node.flags ?? []).filter((flag) => (owned & flag.value) !== 0).map((flag) => ({ value: flag.value, name: flag.name })),
+      granted: node.granted,
+      children: node.children?.length ? restrictedSnapshot(node.children) : node.children,
+    };
+  });
+}
 
 interface PermFlag {
   value: number;
@@ -104,22 +144,44 @@ const saving = ref(false);
 const error = ref('');
 const tree = ref<PermNode[]>([]);
 const collapsed = ref<Set<number>>(new Set());
+/** 受限模式（租户管理员）：只能改动自己拥有的权限位 */
+const restricted = ref(false);
+/**
+ * 受限模式下自己拥有的位：后端已只下发自己拥有的 flags，
+ * 所以「修改前」的位集合即自己可授予的范围。批量操作据此保住未拥有的位。
+ */
+const ownedById = new Map<number, number>();
 
 const roleOptions = computed(() => roles.value.map((role) => ({ label: role.displayName || role.name, value: role.id })));
 
 const flagColumns = computed(() => {
-  const map = new Map<number, string>();
+  // 权限位按「名称」做列：同一位值在不同控制器含义不同（Edit 既可能是 2 也可能是 4），
+  // 按值编号做列会把含义不同的位挤到同一列，勾选时互相覆盖。
+  const names: string[] = [];
   const walk = (nodes: PermNode[]) => {
     for (const node of nodes) {
-      for (const flag of node.flags ?? []) map.set(flag.value, flag.name);
+      for (const flag of node.flags ?? []) {
+        if (!names.includes(flag.name)) names.push(flag.name);
+      }
       walk(node.children ?? []);
     }
   };
   walk(tree.value);
-  return Array.from(map.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([value, name]) => ({ value, name }));
+  return names;
 });
+
+/**
+ * 某菜单在给定位名下的位掩码（不同菜单可能用不同位值表示同一个操作）。
+ *
+ * @param node 菜单节点
+ * @param name 位名
+ * @returns 位掩码；该菜单没有此操作时返回 0
+ */
+function maskOfName(node: PermNode, name: string): number {
+  let mask = 0;
+  for (const flag of node.flags ?? []) if (flag.name === name) mask |= flag.value;
+  return mask;
+}
 
 const rows = computed<PermRow[]>(() => {
   const result: PermRow[] = [];
@@ -190,17 +252,28 @@ function subtree(node: PermNode): PermNode[] {
   return result;
 }
 
-function stateOf(row: PermRow, flag: number) {
-  const nodes = subtree(row.node).filter((node) => (node.flags ?? []).some((item) => item.value === flag));
+/** 扁平遍历整棵树（先序） */
+function flattenNodes(nodes: PermNode[]): PermNode[] {
+  return nodes.flatMap((node) => [node, ...flattenNodes(node.children ?? [])]);
+}
+
+function stateOf(row: PermRow, name: string) {
+  const nodes = subtree(row.node).filter((node) => maskOfName(node, name) !== 0);
   if (!nodes.length) return { checked: false, indeterminate: false, disabled: true };
-  const on = nodes.filter((node) => hasBit(node, flag)).length;
+  const on = nodes.filter((node) => (node.granted & maskOfName(node, name)) === maskOfName(node, name)).length;
   return { checked: on === nodes.length, indeterminate: on > 0 && on < nodes.length, disabled: false };
 }
 
-function toggle(row: PermRow, flag: number, checked: boolean) {
-  const nodes = subtree(row.node).filter((node) => (node.flags ?? []).some((item) => item.value === flag));
+function toggle(row: PermRow, name: string, checked: boolean) {
+  const nodes = subtree(row.node);
   for (const node of nodes) {
-    node.granted = checked ? node.granted | flag : node.granted & ~flag;
+    const mask = maskOfName(node, name);
+    if (!mask) continue;
+    const owned = ownedById.get(node.id) ?? 0;
+    // 受限模式：未拥有的位不能通过树父级或单格勾选授予
+    if (restricted.value && checked && (mask & ~owned) !== 0) continue;
+    if (checked) node.granted |= mask;
+    else node.granted &= ~mask;
   }
 }
 
@@ -236,19 +309,19 @@ const columns = computed<DataTableColumns<PermRow>>(() => {
         ),
     },
   ];
-  for (const flag of flagColumns.value) {
+  for (const name of flagColumns.value) {
     list.push({
-      title: flag.name,
-      key: `flag-${flag.value}`,
+      title: name,
+      key: `flag-${name}`,
       width: 82,
       align: 'center',
       render: (row) => {
-        const state = stateOf(row, flag.value);
+        const state = stateOf(row, name);
         return h(NCheckbox, {
           checked: state.checked,
           indeterminate: state.indeterminate,
           disabled: state.disabled,
-          onUpdateChecked: (checked: boolean) => toggle(row, flag.value, checked),
+          onUpdateChecked: (checked: boolean) => toggle(row, name, checked),
         });
       },
     });
@@ -259,11 +332,10 @@ const columns = computed<DataTableColumns<PermRow>>(() => {
     width: 70,
     align: 'center',
     render: (row) => {
-      const available = subtree(row.node).flatMap((node) => node.flags ?? []).map((flag) => flag.value);
-      const unique = Array.from(new Set(available));
-      const on = unique.filter((bit) => subtree(row.node).some((node) => (node.flags ?? []).some((flag) => flag.value === bit) && hasBit(node, bit)));
-      let checked = unique.length > 0 && on.length === unique.length;
-      let indeterminate = on.length > 0 && on.length < unique.length;
+      const unique = Array.from(new Set(subtree(row.node).flatMap((node) => (node.flags ?? []).map((flag) => flag.value))));
+      const on = unique.filter((bit) => subtree(row.node).some((node) => hasBit(node, bit)));
+      const checked = unique.length > 0 && on.length === unique.length;
+      const indeterminate = on.length > 0 && on.length < unique.length;
       return h(NCheckbox, {
         checked,
         indeterminate,
@@ -271,17 +343,44 @@ const columns = computed<DataTableColumns<PermRow>>(() => {
         onUpdateChecked: (value: boolean) => {
           for (const node of subtree(row.node)) {
             for (const flag of node.flags ?? []) {
+              // 受限模式：未拥有的位不能被勾选
+              if (restricted.value && value && ((ownedById.get(node.id) ?? 0) & flag.value) === 0) continue;
               node.granted = value ? node.granted | flag.value : node.granted & ~flag.value;
             }
           }
-          checked = value;
-          indeterminate = false;
         },
       });
     },
   });
   return list;
 });
+
+/**
+ * 整菜单快捷操作（SPA-49r）：全部权限 / 只读权限 / 清空权限，一次性作用到整棵树。
+ *
+ * 受限模式（租户管理员）下只改自己已拥有的权限位：
+ * - 「全部」不会凭空增加未拥有的位；
+ * - 「只读」只去掉已拥有的可写位；
+ * - 「清空」只清掉已拥有的位。
+ * 组件里的树是可变对象，批量操作直接更新 `granted`，再由渲染层重新计算列状态。
+ */
+function applyBulk(kind: PermissionBulkKind) {
+  if (!roleId.value) return;
+  // 受限模式：输入快照只含自己拥有的位，批量操作不会触碰系统管理员授予的其它位
+  const snapshot = restricted.value ? restrictedSnapshot(tree.value) : (tree.value as unknown as PermissionNode[]);
+  const next = applyPermissionBulk(snapshot, kind, restricted.value);
+  // 回写到同一批节点，保持 rows / 列状态基于原对象引用
+  const byId = new Map<number, number>();
+  for (const node of flattenPermissionTree(next)) byId.set(node.id, node.granted);
+  for (const node of tree.value) writeGranted(node, byId);
+  message.success(t('role.bulkApplied'));
+}
+
+/** 按新位掩码回写整棵子树 */
+function writeGranted(node: PermNode, byId: Map<number, number>) {
+  node.granted = byId.get(node.id) ?? node.granted;
+  for (const child of node.children ?? []) writeGranted(child, byId);
+}
 
 async function loadRoles() {
   loadingRoles.value = true;
@@ -329,6 +428,11 @@ async function loadTree() {
     const payload = (res as { data?: Record<string, unknown> }).data ?? {};
     const data = (payload.data ?? payload) as Record<string, unknown>;
     tree.value = normalizeTree(data.tree);
+    // 受限标记：租户管理员只能改动自己拥有的权限位
+    restricted.value = data.restricted === true || data.Restricted === true;
+    // 受限模式下后端只下发自己拥有的 flags，首次加载的位集合即可授予范围
+    ownedById.clear();
+    for (const node of flattenNodes(tree.value)) ownedById.set(node.id, node.granted);
     collapsed.value = new Set();
   } catch (ex) {
     tree.value = [];
@@ -389,6 +493,15 @@ onMounted(loadRoles);
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.perm-bulk {
+  margin-inline-start: 4px;
+}
+
+.perm-restricted {
   margin-bottom: 8px;
 }
 
