@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DataField } from '@newlifex/cube';
 import {
+  applyQueryDefaults,
   buildSubmitData,
   formatFieldErrors,
   isBlank,
@@ -159,5 +160,50 @@ describe('校验', () => {
     expect(formatFieldErrors([{ field: 'A', message: 'A不能为空' }, { field: 'B', message: 'B不能为空' }])).toBe(
       'A不能为空；B不能为空',
     );
+  });
+});
+
+describe('新增表单查询参数预填（SPA-63r）', () => {
+  const tenantUserFields = [
+    field({ name: 'TenantId', displayName: '租户', typeName: 'Int32', mapField: 'TenantId' }),
+    field({ name: 'UserId', displayName: '用户', typeName: 'Int32' }),
+    field({ name: 'RoleIds', displayName: '角色', typeName: 'String' }),
+  ];
+
+  it('打开新增表单时把 URL 的 tenantId 写进模型', () => {
+    const model: Record<string, unknown> = {};
+    const filled = applyQueryDefaults(tenantUserFields, model, { tenantId: '5' }, null);
+    expect(filled).toEqual(['TenantId']);
+    expect(model).toEqual({ TenantId: 5 });
+  });
+
+  it('页面参数优先于 URL，数组取首项，空值不写模型', () => {
+    const model: Record<string, unknown> = {};
+    applyQueryDefaults(tenantUserFields, model, { tenantId: '5' }, { TenantId: 7 });
+    expect(model.TenantId).toBe(7);
+
+    const list: Record<string, unknown> = {};
+    applyQueryDefaults(tenantUserFields, list, { tenantId: ['9', '10'] }, null);
+    expect(list.TenantId).toBe(9);
+
+    const blank: Record<string, unknown> = {};
+    expect(applyQueryDefaults(tenantUserFields, blank, { tenantId: '', userId: null }, null)).toEqual([]);
+    expect(blank).toEqual({});
+  });
+
+  it('preset 默认值与已有值优先，不被链接参数覆盖', () => {
+    const presetModel: Record<string, unknown> = {};
+    expect(applyQueryDefaults(tenantUserFields, presetModel, { tenantId: '5' }, null, { TenantId: 2 })).toEqual([]);
+    expect(presetModel).toEqual({});
+
+    const touched: Record<string, unknown> = { TenantId: 3 };
+    expect(applyQueryDefaults(tenantUserFields, touched, { tenantId: '5' }, null)).toEqual([]);
+    expect(touched.TenantId).toBe(3);
+  });
+
+  it('表单里没有的 query 不会混入提交数据', () => {
+    const model: Record<string, unknown> = {};
+    applyQueryDefaults(tenantUserFields, model, { tenantId: '5', redirect: '/x', id: '1' }, null);
+    expect(Object.keys(model)).toEqual(['TenantId']);
   });
 });

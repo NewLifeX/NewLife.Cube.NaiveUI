@@ -208,3 +208,58 @@ export function validateFields(fields: DataField[], model: Record<string, unknow
 export function formatFieldErrors(errors: FieldError[]): string {
   return errors.map((item) => item.message).join(t('common.listSeparator'));
 }
+
+/**
+ * 新增表单的查询参数预填（SPA-63r）。
+ *
+ * 从租户列表「成员管理」等入口进入时 URL 带 `?tenantId=`，页面 meta/菜单也可能带预设参数。
+ * 只对新增生效、只填「尚未赋值」的表单字段：
+ * - `preset` 默认值优先于 URL 与页面参数（已有值不覆盖）；
+ * - 页面参数优先于 URL（页面级预设比临时链接更权威）；
+ * - 数组取首项；空串 / null 不预填，避免把空条件写进模型；
+ * - 只处理表单里真实存在的字段，防止无关 query 混入提交数据。
+ *
+ * @param fields 表单字段
+ * @param model 表单模型（直接写入）
+ * @param query 路由 query
+ * @param params 页面预设参数
+ * @param preset 呈现配置默认值
+ * @returns 实际预填的字段名
+ */
+export function applyQueryDefaults(
+  fields: DataField[],
+  model: Record<string, unknown>,
+  query: Record<string, unknown> | null | undefined,
+  params: Record<string, unknown> | null | undefined,
+  preset?: Record<string, unknown> | null,
+): string[] {
+  const sources: Array<Record<string, unknown>> = [params ?? {}, query ?? {}];
+  const filled: string[] = [];
+  for (const field of fields) {
+    const key = resolveModelKey(field, model);
+    // preset 已有默认值时不动：默认值比链接参数更贴近页面语义
+    if (!isBlank(preset?.[field.name])) continue;
+    if (key in model && !isBlank(model[key])) continue;
+
+    let value: unknown;
+    for (const source of sources) {
+      // query/params 的键可能大小写不同，按字段名与映射键各试一次
+      const hit = Object.keys(source).find(
+        (name) =>
+          name.toLowerCase() === field.name.toLowerCase() ||
+          (!!field.mapField && name.toLowerCase() === field.mapField.toLowerCase()),
+      );
+      if (!hit) continue;
+      const raw = source[hit];
+      const first = Array.isArray(raw) ? raw[0] : raw;
+      if (!isBlank(first)) {
+        value = first;
+        break;
+      }
+    }
+    if (isBlank(value)) continue;
+    model[key] = normalizeFieldValue(field, value);
+    filled.push(field.name);
+  }
+  return filled;
+}
