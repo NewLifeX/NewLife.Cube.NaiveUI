@@ -95,6 +95,19 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'notify.title' },
       },
       {
+        path: 'admin/tenant-members',
+        name: 'AdminTenantMembers',
+        component: () => import('@/views/admin/TenantMembers.vue'),
+        meta: { title: 'tenantMember.title' },
+      },
+      {
+        // 与后端菜单地址对齐（Admin/TenantUser/Manage?tenantId=）：菜单点击直达成员管理（SPA-63r）
+        path: 'Admin/TenantUser/Manage',
+        name: 'AdminTenantUserManage',
+        component: () => import('@/views/admin/TenantMembers.vue'),
+        meta: { title: 'tenantMember.title' },
+      },
+      {
         path: 'admin/role-permission',
         name: 'AdminRolePermission',
         component: () => import('@/views/admin/RolePermission.vue'),
