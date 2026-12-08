@@ -96,7 +96,7 @@ import { ChevronDownOutline, ChevronUpOutline, FunnelOutline, SearchOutline } fr
 import type { DataField } from '@newlifex/cube';
 import SearchControl from '@/components/SearchControl.vue';
 import RangeControl from '@/components/RangeControl.vue';
-import { countActiveSearch, isRangeField, searchPlaceholder, splitSearchFields } from '@/utils/search';
+import { countActiveSearch, isRangeField, searchControlOf, searchPlaceholder, splitSearchFields, buildSearchParams } from '@/utils/search';
 import { t } from '@/utils/i18n';
 
 const props = defineProps<{
@@ -118,14 +118,25 @@ const MAX_PRIMARY = 6;
 /** 关键字单独放在动作区，不进入条件栅格 */
 const splitFields = computed(() => splitSearchFields(props.fields));
 const keywordField = computed(() => splitFields.value.keyword);
-const conditionFields = computed(() => splitFields.value.conditions);
+/**
+ * 条件字段：剔除关键字与「按约定不渲染」的项（无数据源、无映射的纯数值列），
+ * 否则会留下一个只有标签没有控件的空列。
+ */
+const conditionFields = computed(() => splitFields.value.conditions.filter((field) => searchControlOf(field) !== 'none'));
 
 const hasMore = computed(() => conditionFields.value.length > MAX_PRIMARY);
 const primaryFields = computed(() =>
   hasMore.value ? conditionFields.value.slice(0, MAX_PRIMARY) : conditionFields.value,
 );
 const moreFields = computed(() => (hasMore.value ? conditionFields.value.slice(MAX_PRIMARY) : []));
-const activeCount = computed(() => countActiveSearch(props.fields, props.model));
+const activeCount = computed(() => {
+  // 只统计实际渲染出来的条件（按约定不渲染的数值列不计入）
+  const rendered = new Set(conditionFields.value.map((field) => field.name));
+  return countActiveSearch(
+    props.fields.filter((field) => rendered.has(field.name) || field.kind === 'keyword' || field.name.toLowerCase() === 'q'),
+    props.model,
+  );
+});
 
 const keywordValue = computed(() => {
   const value = keywordField.value ? props.model[keywordField.value.name] : undefined;
@@ -170,6 +181,24 @@ function parentValueOf(field: DataField): unknown {
   if (!field.parentField) return undefined;
   return props.model[field.parentField];
 }
+
+/**
+ * 搜索查询参数：剔除按约定不渲染的搜索项残留值。
+ *
+ * 纯数值列与无来源的关联列不渲染控件，若 searchForm 里还留着旧值（例如从别的页面带过来），
+ * 不能把它当成有效查询条件提交。
+ *
+ * @returns 查询参数
+ */
+function searchQuery(): Record<string, unknown> {
+  const params = buildSearchParams(props.fields, props.model);
+  for (const field of props.fields) {
+    if (searchControlOf(field) === 'none') delete params[field.name];
+  }
+  return params;
+}
+
+defineExpose({ searchQuery });
 </script>
 
 <style scoped>

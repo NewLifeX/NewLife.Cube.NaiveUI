@@ -17,6 +17,15 @@
     @update:value="(value) => set(field.name, value)"
   />
 
+  <!-- 关联字段（mapProvider）：远程模糊检索，提交关联键 -->
+  <MapSelect
+    v-else-if="control === 'map'"
+    :field="field as SearchField"
+    :value="model[field.name] as number | string | null | undefined"
+    :placeholder="placeholder"
+    @update:value="(value) => set(field.name, value)"
+  />
+
   <!-- 枚举 / 数据源 / LOV（单选与多选） -->
   <LovSelect
     v-else-if="['select', 'multi', 'lov', 'lovMulti'].includes(control)"
@@ -73,8 +82,10 @@ import { NDatePicker, NInput, NInputNumber, NSelect } from 'naive-ui';
 import type { DataField } from '@newlifex/cube';
 import FieldInput from '@/components/FieldInput.vue';
 import LovSelect from '@/components/LovSelect.vue';
+import MapSelect from '@/components/MapSelect.vue';
 import UserSearchSelect from '@/components/UserSearchSelect.vue';
 import { searchControlOf, searchPlaceholder } from '@/utils/search';
+import type { SearchField } from '@/utils/mapSearch';
 import { t } from '@/utils/i18n';
 
 const props = defineProps<{

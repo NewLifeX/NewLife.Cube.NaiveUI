@@ -7,6 +7,8 @@
 import type { DataField, FieldError } from '@newlifex/cube';
 import { resolveModelKey, resolveWidget } from '@newlifex/cube';
 import { t } from '@/utils/i18n';
+import { normalizeCron } from '@/utils/cron';
+import { isMapKeyField, isPlainNumericSearch, readMapProvider, type SearchField } from '@/utils/mapSearch';
 import { isUserField } from '@/utils/search';
 
 /** 数值类型名（小写） */
@@ -67,6 +69,9 @@ export function normalizeFieldValue(field: DataField, value: unknown): unknown {
   if (value === undefined || value === null) return value;
   if (typeof value === 'string' && value.trim() === '') return '';
   if (Array.isArray(value)) return value.map(String).join(',');
+
+  // Cron 字段：星期缩写（MON 等）必须归一为数字，后端解析器不认英文
+  if ((field.itemType ?? '').trim().toLowerCase() === 'cron') return normalizeCron(String(value));
 
   const widget = resolveWidget(field).widget;
   if (widget === 'lovMulti' || widget === 'checkbox') return splitMulti(value).join(',');

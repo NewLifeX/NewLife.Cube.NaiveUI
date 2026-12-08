@@ -91,7 +91,8 @@ describe('搜索控件与条件摘要', () => {
     expect(searchControlOf(field({ name: 'AreaId', itemType: 'area3' }))).toBe('area');
     expect(searchControlOf(field({ name: 'UserId', itemType: 'user', dataSource: { '1': '甲' } }))).toBe('user');
     expect(searchControlOf(field({ name: 'Enable', typeName: 'Boolean' }))).toBe('boolean');
-    expect(searchControlOf(field({ name: 'Age', typeName: 'Int32' }))).toBe('number');
+    // 无数据源、无映射的纯数值列按约定不渲染搜索项（SPA-20r）
+    expect(searchControlOf(field({ name: 'Age', typeName: 'Int32' }))).toBe('none');
     expect(searchControlOf(field({ name: 'dtStart', kind: 'range', end: 'dtEnd' }))).toBe('range');
   });
 

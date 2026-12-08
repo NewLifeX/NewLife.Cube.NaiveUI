@@ -10,6 +10,7 @@
  */
 import type { DataField } from '@newlifex/cube';
 import { t } from './i18n';
+import { isMapKeyField, resolveMapSearchPlan, type SearchField } from './mapSearch';
 
 /** 是否关键字字段 */
 export function isKeywordField(field: DataField): boolean {
@@ -118,6 +119,8 @@ export type SearchControl =
   | 'datetime'
   | 'timeSpan'
   | 'number'
+  | 'map'
+  | 'none'
   | 'text';
 
 /** 字段是否多选（只认可信来源，避免名称以 s 结尾被误判） */
@@ -147,6 +150,12 @@ export function searchControlOf(field: DataField): SearchControl {
   if (hasSource || ['select', 'singleselect', 'radio', 'lovtable'].includes(itemType)) {
     return isMultiField(field) ? 'multi' : 'select';
   }
+
+  // 关联表字段（`mapField` + `mapProvider`）：大基数按远程模糊选择，小表已由 dataSource 覆盖
+  const mapPlan = resolveMapSearchPlan(field as SearchField);
+  if (mapPlan.kind === 'remote') return 'map';
+  if (mapPlan.kind === 'hidden' || isMapKeyField(field as SearchField)) return 'none';
+
   if (typeName === 'boolean' || typeName === 'bool' || itemType === 'boolean') return 'boolean';
   if (typeName === 'datetime' || typeName === 'datetimeoffset' || itemType === 'datetime') return 'datetime';
   if (typeName === 'date' || typeName === 'dateonly' || itemType === 'date') return 'date';
@@ -155,7 +164,8 @@ export function searchControlOf(field: DataField): SearchControl {
     ['int16', 'int32', 'int64', 'uint16', 'uint32', 'uint64', 'byte', 'sbyte', 'single', 'double', 'decimal', 'float'].includes(typeName) ||
     ['number', 'money', 'percent', 'percentage', 'gmk'].includes(itemType)
   ) {
-    return 'number';
+    // 无数据源、无映射的纯数值列：区间查询对运维无意义，按约定不渲染该搜索项
+    return 'none';
   }
   return 'text';
 }
@@ -185,6 +195,8 @@ export function searchPlaceholder(field: DataField): string {
   if (isKeywordField(field)) return t('list.keywordPlaceholder');
   if (isUserField(field)) return t('search.userHint');
   const label = field.displayName || field.name;
+  // 关联字段远程检索：提示「输入关键字搜索 xxx」，与远程选择的交互一致
+  if (searchControlOf(field) === 'map') return t('search.mapHint', label);
   if (field.typeName === 'Boolean') return t('search.select', label);
   if (field.dataSource && Object.keys(field.dataSource).length > 0) return t('search.select', label);
   if (isRangeField(field)) return t('search.select', label);

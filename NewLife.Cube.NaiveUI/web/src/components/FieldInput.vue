@@ -31,8 +31,7 @@
   </div>
 
   <!-- 大基数用户关联（ItemType=user，含 Map 虚拟关联）：远程模糊选择，提交用户编号 -->
-  <div v-else-if="isUserWidget" class="field-user">
-    <UserSearchSelect
+  <div v-else-if="isUserWidget" class="field-user">    <UserSearchSelect
       :value="value"
       :disabled="userDisabled"
       :placeholder="t('search.userHint')"
@@ -40,6 +39,14 @@
     />
     <n-text v-if="clearNotice" type="error" depth="3" class="field-clear-notice">{{ clearNotice }}</n-text>
   </div>
+
+  <!-- Cron 表达式（ItemType=cron）：六段输入 + 常用模板 + 人话预览 -->
+  <CronEditor
+    v-else-if="isCronWidget"
+    :value="(value as string) ?? ''"
+    :disabled="disabled"
+    @update:value="(v: string) => emit('update:value', v)"
+  />
 
   <n-switch
     v-else-if="widget === 'switch'"
@@ -197,6 +204,7 @@ import {
 import { t } from '@/utils/i18n';
 import cubeApi from '@/api';
 import { isUserField } from '@/utils/search';
+import CronEditor from '@/components/CronEditor.vue';
 import IconSelect from '@/components/IconSelect.vue';
 import JsonField from '@/components/JsonField.vue';
 import LovSelect from '@/components/LovSelect.vue';
@@ -228,6 +236,9 @@ const isLovWidget = computed(() => ['select', 'lov', 'lovMulti', 'mapSelect'].in
 
 /** 大基数用户字段（itemType=user）。Map 虚拟关联同样按关联键读写，提交用户编号 */
 const isUserWidget = computed(() => isUserField(props.field));
+
+/** Cron 字段（itemType=cron）：后端标记后不得退化成纯文本框 */
+const isCronWidget = computed(() => (props.field.itemType ?? '').trim().toLowerCase() === 'cron');
 
 /**
  * Map 虚拟字段的 readOnly 描述的是展示名本身，后端 IsEditableFormField 对数值关联键仍允许编辑，
