@@ -89,7 +89,7 @@
 
         <!-- 图表视图 -->
         <n-card v-if="viewMode === 'chart'" class="chart-card">
-          <div v-if="chartList.length">
+          <div v-if="chartList.length" class="chart-list">
             <div
               v-for="(_, idx) in chartList"
               :key="idx"
@@ -98,6 +98,8 @@
             />
           </div>
           <n-empty v-else :description="t('list.noChart')" />
+          <!-- 地图数据加载失败时给出占位说明，避免地图区域一片空白像渲染出错 -->
+          <div v-if="mapError" class="chart-map-error" data-testid="chart-map-error">{{ t('listChart.mapFailed') }}</div>
         </n-card>
 
         <!-- 工具栏（C-05）：按权限位显隐，无权限按钮不渲染 -->
@@ -222,6 +224,7 @@
           :remote="true"
           :summary="showFooter && summarySource ? summaryRow : undefined"
           summary-placement="bottom"
+          :style="columnWidthVars"
           @update:checked-row-keys="onSelect"
           @update:sorter="onSorterChange"
           @update:page="onPageChange"
@@ -405,9 +408,9 @@ import {
   VisualMapComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { hasChartData, initialMapZoom, isChinaMapRegistered, isMapChart, mapProvinceNames, normalizeMapOption, setChinaMapRegistered, type ChartOptionLike } from '@/utils/chart';
+import { hasChartData, initialMapZoom, isChinaMapRegistered, isMapChart, mapProvinceNames, normalizeMapOption, setChinaMapRegistered, staticBaseUrl, withMapGeo, chinaMapAssetUrl, rebuildChartInstances, type ChartOptionLike } from '@/utils/chart';
 import { CHINA_MAP_NAME } from '@/utils/chinaMap';
-import { resolveColumnWidthRange, shouldEllipsisColumn } from '@/utils/columnWidth';
+import { columnCellStyle, columnMaxWidthStyle, resolveColumnWidthRange, shouldEllipsisColumn, type ColumnWidthRange } from '@/utils/columnWidth';
 import { columnPurpose, auditResultOf, auditColumnWidth } from '@/utils/auditLayout';
 import type { SearchField } from '@/utils/mapSearch';
 import * as echarts from 'echarts';
@@ -431,6 +434,7 @@ import {
   resolveFieldLink,
 } from '@/utils/format';
 import {
+  applyQueryDefaults,
   buildSubmitData,
   formatFieldErrors,
   isFieldRequired,
@@ -468,6 +472,11 @@ const isTenantMemberPage = computed(() => isTenantMemberPath(typePath.value));
 // 入口租户范围（如 /Admin/TenantUser?tenantId=5）：只在成员页透传，访问控制仍由服务端完成
 const routeTenantId = computed(() =>
   isTenantMemberPage.value ? parseTenantId((route.query as Record<string, unknown>).tenantId) : null,
+);
+
+/** 页面级预设参数：路由 meta.params（菜单/跳转方传入），新增表单预填时作为兜底 */
+const pagePresetParams = computed<Record<string, unknown> | null>(
+  () => (route.meta.params as Record<string, unknown> | undefined) ?? null,
 );
 
 /** 操作作用域：启动时绑定路由与租户，确认/异步回调执行前必须仍处于同一作用域 */
@@ -740,6 +749,8 @@ const detailGroups = computed(() => groupByCategory(detailFields.value));
 const chartList = ref<unknown[]>([]);
 const chartInstances = ref<any[]>([]);
 let chartTimer: ReturnType<typeof setTimeout> | null = null;
+/** 地图 GeoJSON 是否加载失败（失败时给出占位说明，避免地图区域一片空白） */
+const mapError = ref(false);
 /** 图表数据是否可用：挂载时探测 `/charts`，无数据不显示图表入口（SPA-30r） */
 const hasCharts = ref(false);
 
@@ -765,14 +776,25 @@ use([
 async function ensureChinaMap(): Promise<boolean> {
   if (isChinaMapRegistered()) return true;
   try {
-    const base = (import.meta.env.BASE_URL ?? '/').replace(/\/+$/, '');
-    const res = await fetch(`${base}/geo/${CHINA_MAP_NAME}.json`, { credentials: 'same-origin' });
+    const res = await fetch(chinaMapAssetUrl(staticBaseUrl()), { credentials: 'same-origin' });
     if (!res.ok) throw new Error(String(res.status));
     const geo = await res.json();
     registerMap(CHINA_MAP_NAME, geo);
     setChinaMapRegistered(true);
+    mapError.value = false;
+    // 就绪后重绘：只清实例、保留 chartList，bar/pie 与 map 都会重新 setOption
+    await rebuildChartInstances(
+      () => {
+        for (const instance of chartInstances.value) instance?.dispose();
+        chartInstances.value = [];
+      },
+      () => nextTick(),
+    );
+    // 清空实例后，模板中的图表容器仍在；按现有数据重建（含地图）
+    rebuildCharts();
     return true;
   } catch {
+    mapError.value = true;
     message.warning(t('listChart.mapFailed'));
     return false;
   }
@@ -789,16 +811,43 @@ async function ensureChinaMap(): Promise<boolean> {
 function prepareChartOption(item: unknown): ChartOptionLike {
   const option = normalizeMapOption(item);
   if (!isMapChart(item)) return option;
-  const series = Array.isArray(option.series) ? option.series : [];
+  // 后端只给 map 系列 + visualMap，城市散点需要 geo 组件才定位；这里补齐离线地图绑定
+  const withGeo = withMapGeo(option, CHINA_MAP_NAME);
+  const series = Array.isArray(withGeo.series) ? withGeo.series : [];
   // 地图系列允许通过 `zoom` 控制初始视角；数据点少时放大，避免几个省份缩成小点
   const zoom = initialMapZoom(mapProvinceNames(item).length);
   return {
-    ...option,
+    ...withGeo,
     series: series.map((one) => {
       const entry = one as Record<string, unknown>;
-      return entry?.type === 'map' ? { ...entry, zoom } : one;
+      if (entry?.type === 'map') return { ...entry, zoom };
+      if (entry?.type === 'scatter' && entry.coordinateSystem === 'geo' && entry.geoIndex === undefined) {
+        return { ...entry, geoIndex: 0 };
+      }
+      return one;
     }),
   };
+}
+
+/** 图表容器与实例的对应关系，供重绘时重建 */
+const chartEls = ref<Record<number, HTMLElement>>({});
+
+/**
+ * 按现有 `chartList` 重建全部图表实例。
+ *
+ * 只重建实例、不清 `chartList`：非地图图表已渲染过，清空数据源会让同一弹窗里的
+ * bar/pie 一起消失（地图注册完成后只能看到地图）。这里逐个对已有容器重新 `setOption`。
+ */
+function rebuildCharts() {
+  for (const instance of chartInstances.value) instance?.dispose();
+  chartInstances.value = [];
+  for (const [key, el] of Object.entries(chartEls.value)) {
+    const idx = Number(key);
+    if (!el || !chartList.value[idx]) continue;
+    const instance = markRaw(echarts.init(el)) as EChartsType;
+    instance.setOption(prepareChartOption(chartList.value[idx]) as any);
+    chartInstances.value[idx] = instance;
+  }
 }
 
 /** M3 自定义页：后端 ui.view 命中已注册渲染器时整页替换列表（C-13） */
@@ -925,6 +974,31 @@ function hasDict(field: DataField): boolean {
   return !!field.dataSource && Object.keys(field.dataSource).length > 0;
 }
 
+/**
+ * 给单元格套上「列上限」容器（SPA-21s）。
+ *
+ * NaiveUI 的 `maxWidth` 只写进 `<col>` 元素，`<col>` 不产生实际盒模型，因此不会截断内容；
+ * 上限必须由单元格自身样式生效。这里把上限写成 CSS 自定义属性
+ * （`--cube-col-max-{key}`，由表格容器统一注入）供样式读取，长文本到上限后省略并以 `title` 悬浮看全文。
+ * 未声明上限的列原样返回，不改变既有渲染。
+ *
+ * @param field 字段元数据
+ * @param node 原单元格内容
+ * @param row 行数据（用于悬浮全文）
+ * @returns 套上限容器后的内容
+ */
+function withCellWidth(field: DataField, node: VNodeChild, row: Record<string, unknown>): VNodeChild {
+  const range = columnRange(field);
+  if (!range.ranged || range.maxWidth === undefined) return node;
+  const text = formatFieldValue(field, rawFieldValue(row, field));
+  // 单元格外层由 CSS 施加宽上限；内层保留原渲染节点（标签/链接/开关不受影响）
+  return h(
+    'div',
+    { class: 'cell-clamp', style: columnCellStyle(field.name), title: text || undefined },
+    node === null || node === undefined ? text : [node as VNode],
+  );
+}
+
 /** 字段是否为布尔类型 */
 function isBooleanType(field: DataField): boolean {
   const type = (field.typeName ?? '').trim().toLowerCase();
@@ -985,7 +1059,7 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
       ]
         .filter(Boolean)
         .join(' ') || undefined,
-      render: (row: Record<string, unknown>) => cellRender(field, row),
+      render: (row: Record<string, unknown>) => withCellWidth(field, cellRender(field, row), row),
     };
   });
   if (selectable.value) list.unshift({ type: 'selection' });
@@ -998,6 +1072,13 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
     render: (row: Record<string, unknown>) => renderActions(row),
   });
   return list;
+});
+
+/** 单元格宽度上限：只在声明区间的列上输出，作为 CSS 变量供 `.cell-clamp` 读取 */
+const columnWidthVars = computed(() => {
+  const ranges: Record<string, ColumnWidthRange> = {};
+  for (const field of displayFields.value) ranges[field.name] = columnRange(field);
+  return columnMaxWidthStyle(ranges);
 });
 
 /**
@@ -1317,7 +1398,7 @@ async function loadChartData(scope?: OperationScope) {
     if (scope && !isScopeCurrent(scope)) return;
     chartList.value = normalizeChartList(charts);
     hasCharts.value = hasChartData(chartList.value);
-    // 有地图图表时提前注册 GeoJSON，切换视图即可渲染，不必等到点开图表再等加载
+    // 有地图图表时提前注册 GeoJSON：注册完成后重绘，保证同弹窗内 bar/pie/map 都能出现
     if (hasCharts.value && chartList.value.some((item) => isMapChart(item))) void ensureChinaMap();
   } catch {
     if (!scope || isScopeCurrent(scope)) {
@@ -1439,12 +1520,14 @@ watch(viewMode, (mode) => {
 
 function setChartRef(el: HTMLElement | null, idx: number) {
   if (!el) return;
+  // 记录容器，地图注册完成后按同一批容器重建，避免清空数据源导致非地图图表消失
+  chartEls.value[idx] = el;
   if (chartTimer) clearTimeout(chartTimer);
   chartTimer = setTimeout(() => {
+    // 同一位置已有实例时先释放，避免重复 init 造成「只显示最后一张」
     if (chartInstances.value[idx]) chartInstances.value[idx].dispose();
     const instance = markRaw(echarts.init(el)) as EChartsType;
-    const item = chartList.value[idx];
-    instance.setOption(prepareChartOption(item) as any);
+    instance.setOption(prepareChartOption(chartList.value[idx]) as any);
     chartInstances.value[idx] = instance;
     chartTimer = null;
   }, 0);
@@ -1467,6 +1550,8 @@ function clearForm() {
   formRecordId.value = undefined;
 }
 
+/** 字段是否带数据字典（字典列按普通枚举展示，不参与审计结论/详情语义） */
+
 function toFormValue(field: DataField, value: unknown): unknown {
   if (value === null || value === undefined) return value;
   const type = (field.typeName ?? '').toLowerCase();
@@ -1486,6 +1571,15 @@ function formatDateTimeValue(value: unknown, withTime: boolean): string {
 function openAdd() {
   isEdit.value = false;
   clearForm();
+  // 新增表单支持查询参数预填（SPA-63r）：入口链接带 ?tenantId= 时自动带入关联键。
+  // preset 默认值在字段模型里已有值时不会被覆盖。
+  applyQueryDefaults(
+    formFields.value,
+    formData,
+    route.query as Record<string, unknown>,
+    pagePresetParams.value,
+    state.preset as Record<string, unknown> | null,
+  );
   formVisible.value = true;
   snapshotForm();
   setAiPageContext({ page: 'form', mode: 'add', id: 0, query: currentQuery() });
@@ -2294,9 +2388,17 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
 }
 
+/* 图表弹窗/区块内多张图纵向排列，避免同排挤压成半宽 */
+.chart-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
 .chart-item {
   width: 100%;
   height: 360px;
+  min-width: 0;
 }
 
 .batch-bar {
