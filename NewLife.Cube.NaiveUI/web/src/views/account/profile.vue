@@ -46,6 +46,42 @@
               <n-button block @click="router.push('/home')">{{ t('common.backHome') }}</n-button>
             </div>
           </n-card>
+
+          <n-card v-if="tenantSummaryVisible" :title="t('tenant.title')" size="small" class="tenant-summary" data-testid="profile-tenants">
+            <template #header-extra>
+              <n-button v-if="tenantData?.enableTenant" text type="primary" data-testid="profile-tenants-more" @click="router.push('/account/tenants')">
+                {{ t('tenant.viewAll') }}
+              </n-button>
+            </template>
+
+            <n-spin v-if="tenantLoading" size="small" />
+            <n-alert v-else-if="tenantError" type="error" :bordered="false" data-testid="profile-tenants-error">
+              {{ tenantError }}
+              <n-button text type="primary" @click="loadTenants">{{ t('common.retry') }}</n-button>
+            </n-alert>
+            <template v-else-if="tenantData">
+              <div class="tenant-summary-current">
+                <span class="tenant-summary-label">{{ t('tenant.current') }}</span>
+                <strong data-testid="profile-current-tenant">
+                  {{ currentTenant.isAdminConsole ? t('nav.systemAdmin') : currentTenant.name }}
+                </strong>
+              </div>
+              <div v-if="tenantData.items.length" class="tenant-summary-tags">
+                <n-tag
+                  v-for="item in tenantData.items"
+                  :key="item.tenantId"
+                  size="small"
+                  :bordered="false"
+                  :type="isCurrentTenant(item, tenantData.currentTenantId) ? 'success' : isMembershipEnabled(item) ? 'default' : 'warning'"
+                  :data-testid="`profile-tenant-${item.tenantId}`"
+                >
+                  {{ tenantName(item) }}
+                  <template v-if="!isMembershipEnabled(item)"> · {{ t(membershipStatusKey(item)) }}</template>
+                </n-tag>
+              </div>
+              <div v-else class="tenant-summary-label" data-testid="profile-tenants-empty">{{ t('tenant.empty') }}</div>
+            </template>
+          </n-card>
         </aside>
 
         <section class="profile-main">
@@ -129,12 +165,50 @@ import { useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
+import { fetchTenants } from '@/api/tenants';
 import { useUserStore } from '@/stores/user';
+import {
+  describeTenantFailure,
+  isCurrentTenant,
+  isMembershipEnabled,
+  membershipStatusKey,
+  resolveCurrentTenant,
+  tenantName,
+  type TenantMembershipResult,
+} from '@/utils/myTenants';
 import { t } from '@/utils/i18n';
 
 const router = useRouter();
 const message = useMessage();
 const userStore = useUserStore();
+
+// 租户摘要：与资料加载独立，失败只在摘要卡片内提示，不影响资料表单
+const tenantLoading = ref(false);
+const tenantError = ref('');
+const tenantData = ref<TenantMembershipResult | null>(null);
+const currentTenant = computed(() => resolveCurrentTenant(tenantData.value, userStore.userInfo));
+// 加载失败（含 204/HTML/缺字段等无效响应）始终在卡片内提示，不能当作“未开启多租户”而隐藏；
+// 加载中的占位只在已知开启多租户时显示，避免未开启的站点出现闪烁
+const tenantSummaryVisible = computed(
+  () =>
+    tenantData.value?.enableTenant === true ||
+    !!tenantError.value ||
+    (tenantLoading.value && userStore.userInfo?.enableTenant === true),
+);
+
+async function loadTenants() {
+  tenantLoading.value = true;
+  tenantError.value = '';
+  try {
+    tenantData.value = await fetchTenants();
+  } catch (ex) {
+    tenantData.value = null;
+    const failure = describeTenantFailure(ex, t('tenant.loadFailed'), t('status.network'));
+    if (!failure.unauthorized) tenantError.value = failure.message;
+  } finally {
+    tenantLoading.value = false;
+  }
+}
 const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
@@ -268,7 +342,10 @@ async function save() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void loadTenants();
+  void load();
+});
 </script>
 
 <style scoped>
@@ -352,6 +429,29 @@ onMounted(load);
 
 .profile-card {
   min-height: 100%;
+}
+
+.tenant-summary {
+  margin-top: 16px;
+}
+
+.tenant-summary-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.tenant-summary-label {
+  font-size: 12px;
+  color: var(--n-text-color-3);
+}
+
+.tenant-summary-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .profile-alert {
