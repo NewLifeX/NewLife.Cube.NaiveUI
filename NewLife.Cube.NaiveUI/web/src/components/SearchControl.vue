@@ -97,6 +97,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'enter'): void;
+  (e: 'unavailable'): void;
 }>();
 
 const control = computed(() => searchControlOf(props.field));

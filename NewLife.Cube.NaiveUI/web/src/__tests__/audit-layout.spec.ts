@@ -46,3 +46,38 @@ describe('结论值归一', () => {
     expect(auditResultOf('随便')).toBe('unknown');
   });
 });
+
+describe('真实 Log/meta 列表形状（SPA-66r）', () => {
+  /** 实测 /api/Admin/Log/meta 的 data.list（字段名是 Success，displayName 是 Result） */
+  const logList = [
+    { header: '类别', name: 'Category', displayName: '类别', typeName: 'String' },
+    { header: '操作', name: 'Action', displayName: '操作', typeName: 'String', minWidth: 120, columnMaxWidth: 220 },
+    { header: '详细信息', name: 'Remark', displayName: '详细信息', typeName: 'String', minWidth: 320, columnMaxWidth: 640 },
+    { header: '链接', name: 'LinkId', displayName: '链接', typeName: 'Int64' },
+    { header: '成功', name: 'Success', displayName: 'Result', typeName: 'Boolean' },
+    { header: '用户名', name: 'UserName', displayName: '用户名', typeName: 'String' },
+    { header: '性能追踪', name: 'TraceId', displayName: '追踪', typeName: 'String', minWidth: 80, columnMaxWidth: 160 },
+    { header: '时间', name: 'CreateTime', displayName: '时间', typeName: 'DateTime', minWidth: 90, columnMaxWidth: 160 },
+  ];
+
+  it('按字段名识别结论列（Success），而不是显示名 Result', () => {
+    const success = logList.find((item) => item.name === 'Success')!;
+    expect(columnPurpose(success.name, success.typeName)).toMatchObject({ purpose: 'result', isResult: true });
+    // 若按 displayName 判定就会漏掉真实字段名
+    expect(columnPurpose(success.name, success.typeName, false).isResult).toBe(true);
+  });
+
+  it('四组声明区间都按后端值保留，Remark 为详情列且最宽', () => {
+    const widths = Object.fromEntries(
+      logList.map((item) => [item.name, auditColumnWidth(item.name, item.typeName, item.minWidth !== undefined || item.columnMaxWidth !== undefined)]),
+    );
+    // 已声明区间的列不覆盖，交给 minWidth/columnMaxWidth 原值
+    expect(widths.Remark).toBeUndefined();
+    expect(widths.Action).toBeUndefined();
+    expect(widths.TraceId).toBeUndefined();
+    expect(widths.CreateTime).toBeUndefined();
+    // 未声明区间的结论列补默认窄宽
+    expect(widths.Success).toEqual({ minWidth: 90, columnMaxWidth: 120 });
+    expect(columnPurpose('Remark', 'String').isDetail).toBe(true);
+  });
+});

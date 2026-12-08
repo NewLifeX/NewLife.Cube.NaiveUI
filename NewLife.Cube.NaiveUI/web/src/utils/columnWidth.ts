@@ -93,3 +93,49 @@ export function columnTooltipText(raw: unknown, range: ColumnWidthRange): string
   const text = String(raw);
   return text;
 }
+
+/** 列宽 CSS 自定义属性名前缀：单元格样式据此读取上限 */
+const MAX_VAR_PREFIX = '--cube-col-max-';
+
+/**
+ * 列的上限 CSS 变量名。
+ *
+ * NaiveUI 的列只支持 `minWidth`/`width`，没有 `maxWidth`；上限由单元格样式通过
+ * CSS 自定义属性读取并裁成省略号，因此这里生成一个稳定的变量名。
+ *
+ * @param columnKey 列键（字段名）
+ * @returns CSS 自定义属性名，如 `--cube-col-max-Remark`
+ */
+export function columnMaxWidthVar(columnKey: string): string {
+  const safe = String(columnKey ?? '').replace(/[^\w-]/g, '_') || 'col';
+  return `${MAX_VAR_PREFIX}${safe}`;
+}
+
+/**
+ * 图表/表格容器上的行内样式：把每列的最大宽度写成 CSS 自定义属性。
+ *
+ * 只输出声明了上限的列；空对象表示没有需要约束的列。
+ *
+ * @param ranges 列键 → 列宽约束
+ * @returns 可直接绑定到 `style` 的对象
+ */
+export function columnMaxWidthStyle(ranges: Record<string, ColumnWidthRange>): Record<string, string> {
+  const style: Record<string, string> = {};
+  for (const [key, range] of Object.entries(ranges)) {
+    if (range?.ranged && range.maxWidth !== undefined) style[columnMaxWidthVar(key)] = `${range.maxWidth}px`;
+  }
+  return style;
+}
+
+/**
+ * 单元格内层容器的样式：读取本列上限变量，超出即省略。
+ *
+ * 直接作用在单元格内容上（而不是 `<col>`），既适配 NaiveUI 的表格结构，
+ * 又能在未声明上限的列上自动退化为普通文本。
+ *
+ * @param columnKey 列键
+ * @returns 内联样式
+ */
+export function columnCellStyle(columnKey: string): Record<string, string> {
+  return { '--cube-max': `var(${columnMaxWidthVar(columnKey)}, 100%)` };
+}

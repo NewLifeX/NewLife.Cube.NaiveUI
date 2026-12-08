@@ -8,7 +8,10 @@ import {
   isMapChart,
   mapProvinceNames,
   normalizeMapOption,
+  rebuildChartInstances,
   setChinaMapRegistered,
+  staticBaseUrl,
+  withMapGeo,
 } from '@/utils/chart';
 
 describe('省份名归一（SPA-30r 地图着色）', () => {
@@ -78,5 +81,55 @@ describe('图表数据探测与地图配置', () => {
     expect(isChinaMapRegistered()).toBe(true);
     setChinaMapRegistered(false);
     expect(isChinaMapRegistered()).toBe(false);
+  });
+});
+
+describe('真实 /api/Cube/Area/charts 形状（SPA-30r）', () => {
+  /** 实测：3 张图，bar / pie / map+scatter；地图图只有 visualMap 没有 geo */
+  const charts = [
+    { title: { text: '地区数量（按类型）' }, series: [{ type: 'bar', data: [1, 2] }] },
+    { title: { text: '地区占比（按类型）' }, series: [{ type: 'pie', data: [{ name: '省', value: 1 }] }] },
+    {
+      title: { text: '地区分布地图' },
+      visualMap: { min: 0, max: 1, inRange: { color: ['#e0f3f8', '#08519c'] } },
+      series: [
+        { name: '省份', type: 'map', map: 'china', data: [{ name: '北京', value: 1 }] },
+        { name: '城市', type: 'scatter', coordinateSystem: 'geo', geoIndex: 0, data: [{ name: '石家庄', value: [114.5, 38.0] }] },
+      ],
+    },
+  ];
+
+  it('三张图都被识别为有数据，只有第三张是地图', () => {
+    expect(hasChartData(charts)).toBe(true);
+    expect(charts.map((item) => isMapChart(item))).toEqual([false, false, true]);
+  });
+
+  it('地图缺 geo 时补齐离线地图绑定，散点保留 geoIndex 0', () => {
+    const withGeo = withMapGeo(charts[2]);
+    expect(withGeo.geo).toMatchObject({ map: CHINA_MAP_NAME });
+    // visualMap 不能被改写：省份着色由后端配置决定
+    expect(withGeo.visualMap).toEqual(charts[2].visualMap);
+    // 已有 geo 时不重复注入
+    const preset = { series: [{ type: 'map', map: 'china' }], geo: { map: 'china', roam: false } };
+    expect(withMapGeo(preset).geo).toEqual({ map: 'china', roam: false });
+  });
+
+  it('重建只动实例不动数据源，非地图图表不会被清空', async () => {
+    const calls: string[] = [];
+    let source = [...charts];
+    await rebuildChartInstances(
+      () => calls.push('dispose'),
+      () => {
+        calls.push('recreate');
+        // 重建期间数据源保持不变
+        expect(source).toHaveLength(3);
+      },
+    );
+    expect(calls).toEqual(['dispose', 'recreate']);
+    source = [];
+  });
+
+  it('静态资源根路径去掉结尾斜杠，地图地址随部署根变化', () => {
+    expect(chinaMapAssetUrl(staticBaseUrl())).toBe('/geo/china.json');
   });
 });

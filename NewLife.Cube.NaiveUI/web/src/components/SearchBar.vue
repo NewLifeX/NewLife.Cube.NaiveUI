@@ -35,6 +35,7 @@
               :model="model"
               :parent-value="parentValueOf(field)"
               @enter="emit('search')"
+              @unavailable="() => markUnavailable(field.name)"
             />
           </n-form-item>
         </n-gi>
@@ -57,6 +58,7 @@
                 :model="model"
                 :parent-value="parentValueOf(field)"
                 @enter="emit('search')"
+                @unavailable="() => markUnavailable(field.name)"
               />
             </n-form-item>
           </n-gi>
@@ -96,7 +98,7 @@ import { ChevronDownOutline, ChevronUpOutline, FunnelOutline, SearchOutline } fr
 import type { DataField } from '@newlifex/cube';
 import SearchControl from '@/components/SearchControl.vue';
 import RangeControl from '@/components/RangeControl.vue';
-import { countActiveSearch, isRangeField, searchControlOf, searchPlaceholder, splitSearchFields, buildSearchParams } from '@/utils/search';
+import { buildSearchParams, countActiveSearch, isRangeField, searchPlaceholder, splitSearchFields, visibleConditionFields } from '@/utils/search';
 import { t } from '@/utils/i18n';
 
 const props = defineProps<{
@@ -120,9 +122,19 @@ const splitFields = computed(() => splitSearchFields(props.fields));
 const keywordField = computed(() => splitFields.value.keyword);
 /**
  * 条件字段：剔除关键字与「按约定不渲染」的项（无数据源、无映射的纯数值列），
+ * 以及候选地址全部不可用的关联字段（由 MapSelect 在请求失败后上报）。
  * 否则会留下一个只有标签没有控件的空列。
  */
-const conditionFields = computed(() => splitFields.value.conditions.filter((field) => searchControlOf(field) !== 'none'));
+const conditionFields = computed(() => visibleConditionFields(props.fields, unavailableMap.value));
+
+/** 已确认候选地址不可用的关联字段（小写字段名） */
+const unavailableMap = ref<Set<string>>(new Set());
+
+/** 关联字段候选地址不可用：隐藏该搜索项（SPA-20r 降级） */
+function markUnavailable(name: string) {
+  if (unavailableMap.value.has(name.toLowerCase())) return;
+  unavailableMap.value = new Set([...unavailableMap.value, name.toLowerCase()]);
+}
 
 const hasMore = computed(() => conditionFields.value.length > MAX_PRIMARY);
 const primaryFields = computed(() =>
@@ -192,8 +204,10 @@ function parentValueOf(field: DataField): unknown {
  */
 function searchQuery(): Record<string, unknown> {
   const params = buildSearchParams(props.fields, props.model);
-  for (const field of props.fields) {
-    if (searchControlOf(field) === 'none') delete params[field.name];
+  const rendered = new Set(conditionFields.value.map((field) => field.name.toLowerCase()));
+  for (const field of splitFields.value.conditions) {
+    // 未渲染的条件（约定不显示 / 候选地址不可用）不参与查询，避免提交看不见的条件
+    if (!rendered.has(field.name.toLowerCase())) delete params[field.name];
   }
   return params;
 }

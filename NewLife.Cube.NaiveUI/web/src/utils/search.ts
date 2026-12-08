@@ -10,7 +10,7 @@
  */
 import type { DataField } from '@newlifex/cube';
 import { t } from './i18n';
-import { isMapKeyField, isPlainNumericSearch, resolveMapSearchPlan, type SearchField } from './mapSearch';
+import { isPlainNumericSearch, resolveMapSearchPlan, type SearchField } from './mapSearch';
 
 /** 是否关键字字段 */
 export function isKeywordField(field: DataField): boolean {
@@ -151,10 +151,11 @@ export function searchControlOf(field: DataField): SearchControl {
     return isMultiField(field) ? 'multi' : 'select';
   }
 
-  // 关联表字段（`mapField` + `mapProvider`）：大基数按远程模糊选择，小表已由 dataSource 覆盖
+  // 关联表字段（`mapField` + `mapProvider`）：大基数按远程模糊选择，小表已由 dataSource 覆盖；
+  // 无候选来源时按约定隐藏（`none`），而不是退化成数字区间
   const mapPlan = resolveMapSearchPlan(field as SearchField);
   if (mapPlan.kind === 'remote') return 'map';
-  if (mapPlan.kind === 'hidden' || isMapKeyField(field as SearchField)) return 'none';
+  if (mapPlan.kind === 'hidden') return 'none';
 
   if (typeName === 'boolean' || typeName === 'bool' || itemType === 'boolean') return 'boolean';
   if (typeName === 'datetime' || typeName === 'datetimeoffset' || itemType === 'datetime') return 'datetime';
@@ -207,4 +208,22 @@ export function searchPlaceholder(field: DataField): string {
 /** 是否有任何搜索条件 */
 export function hasSearchConditions(params: Record<string, unknown>): boolean {
   return Object.keys(params).length > 0;
+}
+
+/**
+ * 搜索区实际渲染的条件字段。
+ *
+ * 剔除 `none`（按约定不渲染的裸数值列）与 `unavailable`（候选地址全部不可用的关联字段），
+ * 避免留下只有标签没有控件的空列；关键字字段单独由关键字框处理。
+ *
+ * @param fields 搜索字段元数据
+ * @param unavailable 已确认不可用的关联字段名（大小写不敏感）
+ * @returns 需要渲染的条件字段
+ */
+export function visibleConditionFields(fields: DataField[], unavailable: ReadonlySet<string> = new Set()): DataField[] {
+  const { conditions } = splitSearchFields(fields);
+  return conditions.filter((field) => {
+    if (searchControlOf(field) === 'none') return false;
+    return !unavailable.has(field.name.toLowerCase());
+  });
 }

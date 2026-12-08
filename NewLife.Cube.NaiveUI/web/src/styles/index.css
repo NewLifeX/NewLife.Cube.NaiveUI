@@ -277,6 +277,15 @@ code,
   line-height: 1.5;
 }
 
+/* 列宽上限（SPA-21s）：上限由行内/容器上的 CSS 变量给出，未声明时退化为普通文本 */
+.cell-clamp {
+  display: block;
+  max-width: var(--cube-max, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cell-tags {
   display: inline-flex;
   flex-wrap: wrap;

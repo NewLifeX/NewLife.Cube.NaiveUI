@@ -5,7 +5,7 @@
  * 图表含 `series.type=map` 时，省份名先归一成简称再与离线 GeoJSON 对齐。
  * 地图数据随仓库发布（静态资产），不引用任何在线地图服务。
  */
-import { toProvinceShortName } from './chinaMap';
+import { toProvinceShortName, CHINA_MAP_NAME } from './chinaMap';
 
 /** 图表系列的最小结构，只关心类型与数据 */
 interface ChartSeriesLike {
@@ -176,4 +176,92 @@ export function setChinaMapRegistered(value: boolean): void {
  */
 export function isChinaMapRegistered(): boolean {
   return registered;
+}
+
+/**
+ * 判断本次重绘是否需要重新渲染全部图表。
+ *
+ * 地图就绪只影响含 map 的图表；非地图图表（bar/pie）已经渲染过，
+ * 如果跟着一起 dispose 重建，`chartList` 在重建前被清空时会留下空白，
+ * 因此只有「首次注册地图完成」才允许整组重建。
+ *
+ * @param before 注册前是否已就绪
+ * @param after 注册后是否已就绪
+ * @returns 是否需要重绘全部图表
+ */
+export function shouldRebuildCharts(before: boolean, after: boolean): boolean {
+  return !before && after;
+}
+
+/**
+ * 图表轮询间隔（毫秒）。0 或负数表示不轮询。
+ *
+ * 列表图表由后端按当前数据即时计算，行数会变；定时作业等页面没有实时推送，
+ * 只能靠低频轮询保持「有数据才显示图表入口」的判断正确。
+ *
+ * @param configured 显式配置的间隔（元数据可覆盖）
+ * @returns 生效的轮询间隔
+ */
+export function chartPollInterval(configured?: number | null): number {
+  if (typeof configured === 'number' && Number.isFinite(configured)) return Math.max(0, Math.round(configured));
+  return 60_000;
+}
+
+/**
+ * 静态资源根路径（默认 `/`）。
+ *
+ * 页面可能部署在子路径下，离线地图走 Vite 的 `BASE_URL`，
+ * 避免把 `/geo/china.json` 写死成站点根。
+ *
+ * @returns 去掉结尾斜杠的根路径
+ */
+export function staticBaseUrl(): string {
+  const base = (import.meta.env?.BASE_URL as string | undefined) ?? '/';
+  return base.replace(/\/+$/, '');
+}
+
+/**
+ * 给地图系列注入离线 GeoJSON 的坐标范围。
+ *
+ * 后端 `charts` 只给 `series.type=map` + 数据，不带 `geo`；城市散点用
+ * `coordinateSystem: 'geo'` 定位时必须有 `geo` 组件，否则散点无处安放。
+ * 这里在缺少 geo 时补一个绑定同一份 GeoJSON 的 `geo` 配置，并在只声明了
+ * map 系列的情况下把 `series.map` 补成注册名。
+ *
+ * @param option 原始 ECharts option
+ * @param mapName 地图注册名
+ * @returns 补齐 geo 后的 option；非地图图表原样返回
+ */
+export function withMapGeo(option: ChartOptionLike, mapName: string = CHINA_MAP_NAME): ChartOptionLike {
+  const series = option?.series;
+  if (!Array.isArray(series)) return option;
+  const mapSeries = series.filter((one) => (one as ChartSeriesLike | null)?.type === 'map') as ChartSeriesLike[];
+  if (!mapSeries.length) return option;
+
+  const next = series.map((one) => {
+    const entry = one as ChartSeriesLike | null;
+    if (!entry || entry.type !== 'map') return one;
+    return entry.map ? one : { ...entry, map: mapName };
+  });
+
+  // 已有 geo 组件时不动，避免覆盖后端/使用方自定义的布局
+  const geo = (option as { geo?: unknown }).geo;
+  const result: ChartOptionLike = { ...option, series: next };
+  if (geo === undefined || geo === null) result.geo = { map: mapName, roam: true, label: { show: false } };
+  return result;
+}
+
+/**
+ * 地图就绪后的图表重建步骤。
+ *
+ * 地图注册完成后必须重绘，但只能重建「实例」、不能清空 `chartList`：
+ * `chartList` 是模板里图表容器的数据源，一旦清空，同一弹窗里的 bar/pie/map 会一起消失，
+ * 重新 setOption 时又只剩地图。这里把顺序固化成可测的步骤序列。
+ *
+ * @param dispose 释放旧实例
+ * @param recreate 按现有 `chartList` 重建实例
+ */
+export async function rebuildChartInstances(dispose: () => void, recreate: () => Promise<void> | void): Promise<void> {
+  dispose();
+  await recreate();
 }

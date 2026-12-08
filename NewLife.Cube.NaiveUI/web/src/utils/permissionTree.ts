@@ -97,9 +97,13 @@ export function targetMask(node: PermissionNode, kind: PermissionBulkKind): numb
 /**
  * 单节点在受限模式下的新位掩码。
  *
- * - 非受限：「全部 / 只读」直接覆盖，「清空」归零；
- * - 受限：只能改动自己已拥有的位。「全部」不会凭空增加未拥有的位，
- *   「只读」只把已拥有的可写位去掉，「清空」只清掉已拥有的位。
+ * 后端不下发 `owned`；受限时 `flags` **已经**是当前用户拥有的位，
+ * 而 `granted` 是**目标角色**当前的位。因此可授予范围只能是 `flags`，
+ * 不能用 `granted & flags` 求交集——目标角色该菜单一个位都没有时（`granted=0`），
+ * 那样会让租户管理员永远无法给角色新增权限。
+ *
+ * - 「全部 / 只读」：在自己拥有的位（flags）内设置，`flags` 之外的位（系统管理员授予）原样保留；
+ * - 「清空」：只清自己拥有的位，`flags` 之外的位保持不变。
  *
  * @param node 菜单节点
  * @param kind 批量操作类型
@@ -107,11 +111,10 @@ export function targetMask(node: PermissionNode, kind: PermissionBulkKind): numb
  * @returns 新位掩码
  */
 export function bulkNodeMask(node: PermissionNode, kind: PermissionBulkKind, restricted: boolean): number {
-  const target = targetMask(node, kind);
-  if (!restricted) return target;
-  const owned = node.granted & 0x7fffffff;
+  if (!restricted) return targetMask(node, kind);
+  const owned = (node.flags ?? []).reduce((mask, flag) => mask | flag.value, 0);
   const outside = node.granted & ~owned;
-  return kind === 'none' ? outside : (owned & target) | outside;
+  return kind === 'none' ? outside : (targetMask(node, kind) & owned) | outside;
 }
 
 /**
@@ -137,14 +140,17 @@ export function applyPermissionBulk(
 }
 
 /**
- * 受限模式下的可编辑位掩码：仅自己已拥有的位。
+ * 受限模式下的可编辑位掩码：后端在受限时只下发自己拥有的 `flags`，因此它就是可编辑范围。
+ *
+ * 注意不能用 `granted & flags`：`granted` 是目标角色的位，目标角色尚无该位时交集为空，
+ * 会让租户管理员无法给角色新增任何权限。
  *
  * @param node 菜单节点
  * @returns 可编辑位掩码
  */
 export function editableMask(node: PermissionNode): number {
   let owned = 0;
-  for (const flag of node.flags ?? []) if ((node.granted & flag.value) !== 0) owned |= flag.value;
+  for (const flag of node.flags ?? []) owned |= flag.value;
   return owned;
 }
 

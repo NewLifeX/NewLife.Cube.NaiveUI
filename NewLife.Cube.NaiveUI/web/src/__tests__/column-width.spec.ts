@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { resolveColumnWidthRange, shouldEllipsisColumn, columnTooltipText } from '@/utils/columnWidth';
+import {
+  columnCellStyle,
+  columnMaxWidthStyle,
+  columnMaxWidthVar,
+  columnTooltipText,
+  resolveColumnWidthRange,
+  shouldEllipsisColumn,
+} from '@/utils/columnWidth';
 
 describe('列宽最小最大自适应（SPA-21s）', () => {
   it('同时声明 min/max 时按区间自适应，不再走固定宽度', () => {
@@ -32,5 +39,41 @@ describe('列宽最小最大自适应（SPA-21s）', () => {
     expect(columnTooltipText('openid profile email', range)).toBe('openid profile email');
     expect(columnTooltipText(null, range)).toBe('');
     expect(columnTooltipText('text', resolveColumnWidthRange({ name: 'Id' }, 80))).toBe('');
+  });
+});
+
+describe('列上限真实生效（SPA-21s，naive-ui maxWidth 只作用于 <col>）', () => {
+  /** 实测 Log/meta 的四组声明区间 */
+  const logRanges = {
+    Remark: resolveColumnWidthRange({ name: 'Remark', minWidth: 320, columnMaxWidth: 640 }),
+    Action: resolveColumnWidthRange({ name: 'Action', minWidth: 120, columnMaxWidth: 220 }),
+    TraceId: resolveColumnWidthRange({ name: 'TraceId', minWidth: 80, columnMaxWidth: 160 }),
+    CreateTime: resolveColumnWidthRange({ name: 'CreateTime', minWidth: 90, columnMaxWidth: 160 }),
+  };
+
+  it('四组区间解析为对应的最小/最大像素', () => {
+    expect(logRanges.Remark).toMatchObject({ minWidth: 320, maxWidth: 640 });
+    expect(logRanges.Action).toMatchObject({ minWidth: 120, maxWidth: 220 });
+    expect(logRanges.TraceId).toMatchObject({ minWidth: 80, maxWidth: 160 });
+    expect(logRanges.CreateTime).toMatchObject({ minWidth: 90, maxWidth: 160 });
+  });
+
+  it('容器样式把每列上限写成 CSS 变量，供单元格 max-width 读取', () => {
+    const style = columnMaxWidthStyle(logRanges);
+    expect(style['--cube-col-max-Remark']).toBe('640px');
+    expect(style['--cube-col-max-Action']).toBe('220px');
+    expect(style['--cube-col-max-TraceId']).toBe('160px');
+    expect(style['--cube-col-max-CreateTime']).toBe('160px');
+  });
+
+  it('单元格样式读取本列变量，未声明的列不输出上限', () => {
+    expect(columnCellStyle('Remark')).toEqual({ '--cube-max': 'var(--cube-col-max-Remark, 100%)' });
+    const style = columnMaxWidthStyle({ Name: resolveColumnWidthRange({ name: 'Name' }, 140) });
+    expect(style).toEqual({});
+  });
+
+  it('变量名对特殊字符做替换，避免生成非法 CSS 属性', () => {
+    expect(columnMaxWidthVar('a.b/c')).toBe('--cube-col-max-a_b_c');
+    expect(columnMaxWidthVar('')).toBe('--cube-col-max-col');
   });
 });

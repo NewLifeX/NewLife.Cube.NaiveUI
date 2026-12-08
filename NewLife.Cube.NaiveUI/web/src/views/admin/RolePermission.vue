@@ -147,10 +147,19 @@ const collapsed = ref<Set<number>>(new Set());
 /** 受限模式（租户管理员）：只能改动自己拥有的权限位 */
 const restricted = ref(false);
 /**
- * 受限模式下自己拥有的位：后端已只下发自己拥有的 flags，
- * 所以「修改前」的位集合即自己可授予的范围。批量操作据此保住未拥有的位。
+ * 受限模式下自己拥有的位（按菜单编号）。
+ *
+ * 后端**不下发** `owned`：受限时 `flags` 已经是当前用户拥有的权限位，
+ * 而 `granted` 是**目标角色**当前的位。因此自有位必须从 `flags` 聚合，
+ * 不能用 `granted` 推算——目标角色某菜单一个位都没有时（granted=0），
+ * 用错来源会让租户管理员无法给角色新增任何权限。
  */
 const ownedById = new Map<number, number>();
+
+/** 从权限位聚合自有位掩码 */
+function ownedMaskOf(node: PermNode): number {
+  return (node.flags ?? []).reduce((mask, flag) => mask | flag.value, 0);
+}
 
 const roleOptions = computed(() => roles.value.map((role) => ({ label: role.displayName || role.name, value: role.id })));
 
@@ -430,9 +439,9 @@ async function loadTree() {
     tree.value = normalizeTree(data.tree);
     // 受限标记：租户管理员只能改动自己拥有的权限位
     restricted.value = data.restricted === true || data.Restricted === true;
-    // 受限模式下后端只下发自己拥有的 flags，首次加载的位集合即可授予范围
+    // 受限模式下后端只下发自己拥有的 flags，把它们聚合成自有位（不是 granted）
     ownedById.clear();
-    for (const node of flattenNodes(tree.value)) ownedById.set(node.id, node.granted);
+    for (const node of flattenNodes(tree.value)) ownedById.set(node.id, ownedMaskOf(node));
     collapsed.value = new Set();
   } catch (ex) {
     tree.value = [];

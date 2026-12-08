@@ -45,7 +45,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NButton, NSelect, NText } from 'naive-ui';
 import cubeApi from '@/api';
 import { t } from '@/utils/i18n';
-import { buildMapRemoteRequest, resolveMapSearchPlan, toMapOption, toMapSubmitValue, type SearchField } from '@/utils/mapSearch';
+import { buildMapRemoteRequest, resolveMapLookup, resolveMapSearchPlan, toMapSubmitValue, type SearchField } from '@/utils/mapSearch';
 
 const props = withDefaults(
   defineProps<{
@@ -61,6 +61,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'update:value', value: number | string | undefined): void;
+  (e: 'unavailable'): void;
 }>();
 
 interface Option {
@@ -68,6 +69,7 @@ interface Option {
   label: string;
 }
 
+// 判定口径与搜索控件一致：本组件只在 control === 'map' 时渲染
 const plan = computed(() => resolveMapSearchPlan(props.field));
 const label = computed(() => props.field.displayName || props.field.name);
 const modelValue = computed<number | string | null>(() => props.value ?? null);
@@ -86,21 +88,22 @@ async function load(keyword: string): Promise<void> {
   const current = ++seq;
   loading.value = true;
   try {
-    const res = (await cubeApi.client.get(request.url, { params: request.params })) as
-      | { data?: Record<string, unknown>[] }
-      | Record<string, unknown>[]
-      | undefined;
-
+    const result = await resolveMapLookup(
+      request,
+      provider,
+      (url, params) => cubeApi.client.get(url, { params }).then((res) => res as { data?: unknown } | undefined),
+      withSelected,
+    );
     if (current !== seq) return;
-    // 兼容 `{ data: [...] }` 信封与直接数组两种响应
-    const rows = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
-    const list = rows.map((row) => toMapOption(row, provider)).filter((item): item is Option => item != null);
-
-    // 当前选中项不在结果里时保留，避免回显成编号
-    const selected = options.value.find((item) => String(item.value) === String(props.value));
-    if (selected && !list.some((item) => String(item.value) === String(selected.value))) list.unshift(selected);
-    options.value = list;
-    error.value = '';
+    options.value = result.options;
+    // 候选地址全部不可用（/api/{entity} 不存在）：隐藏该条件，避免留下永远为空的输入框
+    if (result.unavailable) {
+      emit('unavailable');
+      options.value = [];
+      error.value = '';
+    } else {
+      error.value = '';
+    }
   } catch {
     if (current !== seq) return;
     // 明确提示失败并允许重试；只保留已选回显，绝不把失败当成「没有匹配」
@@ -114,6 +117,13 @@ async function load(keyword: string): Promise<void> {
   }
 }
 
+/** 当前选中项不在结果里时保留，避免回显成编号 */
+function withSelected(list: Option[]): Option[] {
+  const selected = options.value.find((item) => String(item.value) === String(props.value));
+  if (selected && !list.some((item) => String(item.value) === String(selected.value))) return [selected, ...list];
+  return list;
+}
+
 /** 输入防抖，避免每个字符都打后端；同时立即作废旧请求 */
 function onSearch(keyword: string): void {
   if (timer) clearTimeout(timer);
@@ -122,7 +132,7 @@ function onSearch(keyword: string): void {
 }
 
 function onChange(value: unknown): void {
-  emit('update:value', toMapSubmitValue(value));
+  emit('update:value', toMapSubmitValue(props.field, value));
 }
 
 function retry(): void {
