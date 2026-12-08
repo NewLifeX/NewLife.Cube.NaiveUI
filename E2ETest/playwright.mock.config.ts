@@ -9,6 +9,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: './tests-mock',
+  // 这两份由 playwright.mock.tenant.config.ts 专用配置收集，避免两套配置重复运行
+  testIgnore: ['**/tenant-setting.spec.ts', '**/menu-searchable.spec.ts'],
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,

@@ -89,6 +89,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.security' },
       },
       {
+        path: 'account/tenants',
+        name: 'MyTenants',
+        component: () => import('@/views/account/tenants.vue'),
+        meta: { title: 'tenant.title' },
+      },
+      {
         path: 'notify',
         name: 'Notify',
         component: () => import('@/views/notify/index.vue'),

@@ -31,11 +31,26 @@ export function menuSearchText(item: MenuItem): string {
   return `${item.name ?? ''} ${item.displayName ?? ''} ${item.pinYin ?? ''} ${item.initials ?? ''}`.toLowerCase();
 }
 
+/** 菜单树节点补充搜索开关（/Cube/MenuTree 已下发 searchable，共享包类型暂未声明） */
+export type MenuItemWithSearchable = MenuItem & { searchable?: boolean };
+
+/**
+ * 是否参与菜单搜索：只有显式 `searchable=false` 才排除，未标记（含隐藏菜单）沿用既有行为。
+ *
+ * 该开关只影响搜索结果；页头菜单匹配、面包屑与路由仍使用完整菜单树。
+ */
+export function isMenuSearchable(item: MenuItem): boolean {
+  return (item as MenuItemWithSearchable).searchable !== false;
+}
+
 /**
  * 按关键字过滤菜单树，保留命中节点的祖先链。
  *
  * 支持名称、拼音全拼（pinYin）与首字母（initials），并剔除 visible=false 的节点；
- * 目录命中时保留完整子树。
+ * 目录命中时保留完整（可见）子树。显式 searchable=false 的节点不会被搜索命中，
+ * 也不会随命中目录的子树出现在结果中，命中状态同样不会穿过它带回其下的子项
+ * （子项需自身命中，此时它仅作为祖先容器保留）。
+ * 关键字为空时是普通菜单渲染，searchable 不生效。
  *
  * @param menus 菜单树
  * @param keyword 关键字（空则原样返回可见节点）
@@ -46,14 +61,15 @@ export function filterMenus(menus: MenuItem[], keyword: string): MenuItem[] {
   const text = (keyword ?? '').trim().toLowerCase();
   if (!text && flattenMenus(source).every(isMenuVisible)) return source;
 
-  const walk = (items: MenuItem[]): MenuItem[] => {
+  const walk = (items: MenuItem[], inHitSubtree: boolean): MenuItem[] => {
     const result: MenuItem[] = [];
     for (const item of items) {
       if (!isMenuVisible(item)) continue;
-      const hit = !!text && menuSearchText(item).includes(text);
-      const children = item.children?.length ? walk(item.children as MenuItem[]) : [];
-      // 目录命中时保留完整（可见）子树，避免结果藏在折叠分组里
-      const nextChildren = hit && item.children?.length ? filterMenus(item.children, '') : children;
+      const searchable = !text || isMenuSearchable(item);
+      const hit = !!text && searchable && (inHitSubtree || menuSearchText(item).includes(text));
+      // 目录命中时保留完整（可见）子树，避免结果藏在折叠分组里；
+      // 命中状态不能穿过 searchable=false 的节点（其 hit 恒为 false），其下的可搜索子项需自身命中
+      const nextChildren = item.children?.length ? walk(item.children as MenuItem[], hit) : [];
       if (!text || hit || nextChildren.length) {
         if (nextChildren.length) {
           result.push({ ...item, children: nextChildren });
@@ -68,7 +84,7 @@ export function filterMenus(menus: MenuItem[], keyword: string): MenuItem[] {
     }
     return result;
   };
-  return walk(source);
+  return walk(source, false);
 }
 
 /**

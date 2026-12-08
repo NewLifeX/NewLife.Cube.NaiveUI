@@ -5,10 +5,12 @@ import {
   findMenuByPath,
   findMenuChain,
   flattenMenus,
+  isMenuSearchable,
   leafMenus,
   resolveListPageHeader,
   resolveMenuIcon,
   type MenuItemWithRemark,
+  type MenuItemWithSearchable,
 } from '@/utils/menu';
 
 const menus = [
@@ -374,5 +376,115 @@ describe('菜单工具', () => {
     expect(resolveMenuIcon('fa-user')).toBe('icon-user');
     expect(resolveMenuIcon('fa-unknown')).toBe('');
     expect(resolveMenuIcon(undefined)).toBe('');
+  });
+});
+
+describe('菜单搜索 searchable=false 排除', () => {
+  const tree = [
+    {
+      id: 1,
+      name: 'Tenant',
+      displayName: '租户管理',
+      parentId: 0,
+      url: '/Admin/Tenant',
+      visible: true,
+      children: [
+        { id: 2, name: 'TenantUser', displayName: '租户成员', parentId: 1, url: '/Admin/TenantUser', visible: true, searchable: false, pinYin: 'zuhuchengyuan', initials: 'zhcy', children: [] },
+        { id: 3, name: 'TenantRole', displayName: '租户角色', parentId: 1, url: '/Admin/TenantRole', visible: true, children: [] },
+      ],
+    },
+    { id: 4, name: 'Quick', displayName: '快捷成员', parentId: 0, url: '/Quick/Member', visible: true, searchable: false, children: [] },
+    { id: 5, name: 'HiddenPlain', displayName: '隐藏成员', parentId: 0, url: '/Hidden/Plain', visible: false, children: [] },
+  ] as MenuItemWithSearchable[];
+
+  const names = (items: MenuItem[]) => flattenMenus(items).map((item) => item.name);
+
+  it('显式 searchable=false 不被名称、显示名、拼音与首字母命中', () => {
+    expect(names(filterMenus(tree, '成员'))).toEqual([]);
+    expect(names(filterMenus(tree, 'TenantUser'))).toEqual([]);
+    expect(names(filterMenus(tree, 'zuhuchengyuan'))).toEqual([]);
+    expect(names(filterMenus(tree, 'zhcy'))).toEqual([]);
+  });
+
+  it('可搜索的同级菜单照常命中，目录命中的子树也不带出不可搜索节点', () => {
+    expect(names(filterMenus(tree, '租户角色'))).toEqual(['Tenant', 'TenantRole']);
+    expect(names(filterMenus(tree, '租户管理'))).toEqual(['Tenant', 'TenantRole']);
+  });
+
+  it('不可搜索的目录在有可搜索后代命中时只作祖先容器保留', () => {
+    const nested = [
+      {
+        id: 10,
+        name: 'Group',
+        displayName: '分组',
+        parentId: 0,
+        url: '/Group',
+        visible: true,
+        searchable: false,
+        children: [{ id: 11, name: 'Leaf', displayName: '叶子', parentId: 10, url: '/Group/Leaf', visible: true, children: [] }],
+      },
+    ] as MenuItemWithSearchable[];
+    expect(names(filterMenus(nested, '分组'))).toEqual([]);
+    expect(names(filterMenus(nested, '叶子'))).toEqual(['Group', 'Leaf']);
+  });
+
+  it('命中状态不穿过 searchable=false 的目录：A 命中不带回 B 与 B 下的 C，除非 C 自身命中', () => {
+    const abc = [
+      {
+        id: 1,
+        name: 'A',
+        displayName: '运维中心',
+        parentId: 0,
+        url: '/Ops',
+        visible: true,
+        children: [
+          {
+            id: 2,
+            name: 'B',
+            displayName: '审计分组',
+            parentId: 1,
+            url: '/Ops/Audit',
+            visible: true,
+            searchable: false,
+            children: [{ id: 3, name: 'C', displayName: '日志查看', parentId: 2, url: '/Ops/Audit/Log', visible: true, children: [] }],
+          },
+          { id: 4, name: 'D', displayName: '监控', parentId: 1, url: '/Ops/Monitor', visible: true, children: [] },
+        ],
+      },
+    ] as MenuItemWithSearchable[];
+
+    // A 命中：保留可搜索的直接子项 D，B 被排除，命中状态不会穿过 B 带回 C
+    expect(names(filterMenus(abc, '运维中心'))).toEqual(['A', 'D']);
+    // C 自身命中：B 仅作祖先容器保留
+    expect(names(filterMenus(abc, '日志'))).toEqual(['A', 'B', 'C']);
+    // B 自身不可被搜索命中，D 的兄弟也不受影响
+    expect(names(filterMenus(abc, '审计'))).toEqual([]);
+    expect(names(filterMenus(abc, '监控'))).toEqual(['A', 'D']);
+    // 空关键字不受 searchable 影响
+    expect(names(filterMenus(abc, ''))).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('空关键字时 searchable 不影响菜单渲染，隐藏菜单既有行为不变', () => {
+    expect(filterMenus(tree, '  ').map((item) => item.name)).toEqual(['Tenant', 'Quick']);
+    expect(names(filterMenus(tree, ''))).toContain('TenantUser');
+    // 未标记 searchable 的隐藏菜单依旧不参与菜单渲染与搜索
+    expect(names(filterMenus(tree, '隐藏成员'))).toEqual([]);
+  });
+
+  it('页头匹配、面包屑与路径查找不受 searchable 影响', () => {
+    const withRemark = tree.map((item) => ({ ...item })) as MenuItemWithRemark[];
+    const member = flattenMenus(withRemark).find((item) => item.name === 'TenantUser') as MenuItemWithRemark;
+    member.remark = '租户成员备注';
+    expect(resolveListPageHeader(withRemark, '/Admin/TenantUser')).toEqual({ title: '租户成员', remark: '租户成员备注' });
+    expect(findMenuByPath(withRemark, '/Admin/TenantUser')?.name).toBe('TenantUser');
+    expect(findMenuChain(withRemark, '/Admin/TenantUser').map((item) => item.name)).toEqual(['Tenant', 'TenantUser']);
+    expect(leafMenus(withRemark).map((item) => item.name)).toContain('TenantUser');
+  });
+
+  it('isMenuSearchable 只排除显式 false', () => {
+    expect(isMenuSearchable({ id: 1 } as MenuItem)).toBe(true);
+    expect(isMenuSearchable({ id: 1, searchable: true } as MenuItemWithSearchable)).toBe(true);
+    expect(isMenuSearchable({ id: 1, searchable: false } as MenuItemWithSearchable)).toBe(false);
+    expect(isMenuSearchable({ id: 1, visible: false } as MenuItem)).toBe(true);
   });
 });

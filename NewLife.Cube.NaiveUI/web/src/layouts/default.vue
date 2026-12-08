@@ -159,7 +159,7 @@
             {{ t('nav.appearance') }}
           </n-tooltip>
 
-          <n-dropdown v-if="tenantOptions.length" trigger="click" :options="tenantMenuOptions" @select="onTenantSelect">
+          <n-dropdown v-if="tenantSwitcherVisible" trigger="click" :options="tenantMenuOptions" @select="onTenantSelect">
             <n-button quaternary size="small" class="tenant-chip" :aria-label="t('nav.tenants')">
               <n-icon><BusinessOutline /></n-icon>
               <span class="tenant-label">{{ tenantLabel }}</span>
@@ -240,10 +240,10 @@ import AiAssistant from '@/components/AiAssistant.vue';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { useNotifyStore } from '@/stores/notify';
-import cubeApi from '@/api';
+import { switchTenant, switchingTenantId, TenantSwitchBusyError } from '@/api/tenants';
 import { filterMenus, findMenuByPath, findMenuChain, flattenMenus } from '@/utils/menu';
 import { resolveIconComponent, resolveMenuIcon } from '@/utils/icons';
-import { saveTenant } from '@/utils/tenant';
+import { buildHeaderTenantOptions, describeTenantFailure } from '@/utils/myTenants';
 import { t } from '@/utils/i18n';
 
 const route = useRoute();
@@ -445,6 +445,7 @@ const SPECIAL_TITLES: Record<string, string> = {
   '/home': 'nav.home',
   '/account/profile': 'nav.profile',
   '/account/security': 'nav.security',
+  '/account/tenants': 'nav.myTenants',
   '/notify': 'nav.notify',
 };
 
@@ -496,13 +497,10 @@ function onMenuSelect(key: string) {
 }
 
 // ── 用户菜单 / 租户 ──
-const tenantOptions = computed(() => {
-  const info = userStore.userInfo;
-  if (!info?.enableTenant) return [];
-  const list = [...(info.tenants ?? [])];
-  if (info.isSystemAdmin) list.unshift({ id: 0, name: t('nav.systemAdmin') });
-  return list;
-});
+const headerTenants = computed(() => buildHeaderTenantOptions(userStore.userInfo, t('nav.systemAdmin')));
+const tenantOptions = computed(() => headerTenants.value.options);
+// 没有可切换目标时不显示切换器（普通用户只有当前租户）；管理员在租户内仍可返回管理后台（0）
+const tenantSwitcherVisible = computed(() => headerTenants.value.hasTarget);
 
 const currentTenantId = computed(() => Number(userStore.userInfo?.tenantId ?? 0) || 0);
 const tenantLabel = computed(() => {
@@ -512,12 +510,16 @@ const tenantLabel = computed(() => {
   return info.tenantName || info.tenantCode || String(info.tenantId);
 });
 
-const tenantMenuOptions = computed<DropdownOption[]>(() =>
-  tenantOptions.value.map((tenant) => ({
-    label: `${tenant.name || tenant.code}${tenant.id === currentTenantId.value ? ' ✓' : ''}`,
+const tenantMenuOptions = computed<DropdownOption[]>(() => [
+  ...tenantOptions.value.map((tenant) => ({
+    label: `${tenant.label}${tenant.id === currentTenantId.value ? ' ✓' : ''}`,
     key: `tenant:${tenant.id}`,
+    // 与「我的租户」页共用切换锁：进行中禁用所有切换入口
+    disabled: switchingTenantId.value !== null,
   })),
-);
+  { type: 'divider', key: 'tenant-divider' },
+  { label: t('nav.myTenants'), key: 'my-tenants' },
+]);
 
 const userMenuOptions = computed<DropdownOption[]>(() => {
   const info = userStore.userInfo;
@@ -537,6 +539,7 @@ const userMenuOptions = computed<DropdownOption[]>(() => {
     { label: t('nav.workbench'), key: 'home' },
     { label: t('nav.notify'), key: 'notify' },
     { label: t('nav.profile'), key: 'profile' },
+    ...(info?.enableTenant ? [{ label: t('nav.myTenants'), key: 'tenants' }] : []),
     { label: t('nav.security'), key: 'security' },
     { label: t('nav.appearance'), key: 'appearance' },
   ];
@@ -548,27 +551,29 @@ async function onUserMenuSelect(key: string) {
   if (key === 'home') void router.push('/home');
   else if (key === 'notify') void router.push('/notify');
   else if (key === 'profile') void router.push('/account/profile');
+  else if (key === 'tenants') void router.push('/account/tenants');
   else if (key === 'security') void router.push('/account/security');
   else if (key === 'appearance') settingsVisible.value = true;
   else if (key === 'logout') await handleLogout();
 }
 
 async function onTenantSelect(key: string) {
+  if (key === 'my-tenants') {
+    void router.push('/account/tenants');
+    return;
+  }
   if (!key.startsWith('tenant:')) return;
   const tenantId = Number(key.slice('tenant:'.length));
-  if (tenantId === currentTenantId.value) return;
+  if (tenantId === currentTenantId.value || switchingTenantId.value !== null) return;
   try {
-    const res = await cubeApi.user.switchTenant(tenantId);
-    if (res.code !== 0) {
-      message.error(res.message || t('common.failed'));
-      return;
-    }
-    const tenant = tenantOptions.value.find((item) => item.id === tenantId);
-    saveTenant(tenant?.code ?? '');
-    message.success(t('common.success'));
+    await switchTenant(tenantId);
+    message.success(t('tenant.switchSuccess'));
     window.location.reload();
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+    if (ex instanceof TenantSwitchBusyError) return;
+    // 租户请求走专用静默客户端，这里是唯一的错误提示；401 交给全局登录跳转
+    const failure = describeTenantFailure(ex, t('tenant.switchFailed'), t('status.network'));
+    if (!failure.unauthorized) message.error(failure.message);
   }
 }
 
