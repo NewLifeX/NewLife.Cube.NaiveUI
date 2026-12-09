@@ -17,14 +17,16 @@ describe('列宽最小最大自适应（SPA-21s）', () => {
     expect(shouldEllipsisColumn(range)).toBe(true);
   });
 
-  it('只声明一端时另一端兜底，min > max 按 max 收敛', () => {
-    expect(resolveColumnWidthRange({ name: 'A', minWidth: 90 })).toEqual({ minWidth: 90, maxWidth: 90, ranged: true });
-    expect(resolveColumnWidthRange({ name: 'B', columnMaxWidth: 180 })).toEqual({ minWidth: 180, maxWidth: 180, ranged: true });
+  it('只声明一端时另一端按默认上下限补齐，写反的区间自动交换', () => {
+    // 共享包口径：只给 min 时以默认上限封顶，只给 max 时以默认下限兜底
+    expect(resolveColumnWidthRange({ name: 'A', minWidth: 90 })).toEqual({ minWidth: 90, maxWidth: 420, ranged: true });
+    expect(resolveColumnWidthRange({ name: 'B', columnMaxWidth: 180 })).toEqual({ minWidth: 120, maxWidth: 180, ranged: true });
     expect(resolveColumnWidthRange({ name: 'C', minWidth: 300, columnMaxWidth: 200 })).toEqual({
       minWidth: 200,
       maxWidth: 300,
       ranged: true,
-    });  });
+    });
+  });
 
   it('未声明的列沿用共享包固定宽度且不省略', () => {
     const range = resolveColumnWidthRange({ name: 'Id' }, 80);

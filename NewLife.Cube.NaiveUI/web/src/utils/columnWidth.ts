@@ -9,6 +9,8 @@
  * 这里只做「元数据 → 列属性」的纯映射，便于单测。
  */
 
+import { resolveWidthRange } from '@newlifex/cube';
+
 /** 列宽相关的最小元数据结构，避免工具函数依赖 UI 框架类型 */
 export interface WidthMeta {
   /** 字段名 */
@@ -53,20 +55,10 @@ function px(value: unknown): number | undefined {
  * @returns 列宽约束
  */
 export function resolveColumnWidthRange(field: WidthMeta, fallbackWidth?: number): ColumnWidthRange {
-  const min = px(field.minWidth);
-  const max = px(field.columnMaxWidth);
-
-  if (min === undefined && max === undefined) {
-    return { width: fallbackWidth, ranged: false };
-  }
-
-  // 单端声明：另一端起兜底作用
-  let lower = min ?? max!;
-  let upper = max ?? min!;
-  if (lower > upper) [lower, upper] = [upper, lower];
-
-  // 区间相等等价于固定宽度，但仍按区间语义处理（省略行为一致）
-  return { minWidth: lower, maxWidth: upper, ranged: true };
+  // 区间解析已上收到 @newlifex/cube：单端补齐默认上下限、写反自动交换、两端等价固定宽度
+  const range = resolveWidthRange(field as never);
+  if (!range) return { width: fallbackWidth, ranged: false };
+  return { minWidth: range.min, maxWidth: range.max, ranged: true };
 }
 
 /**
