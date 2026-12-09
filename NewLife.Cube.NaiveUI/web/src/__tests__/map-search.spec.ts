@@ -84,13 +84,13 @@ describe('远程检索请求与提交值', () => {
     expect(buildMapRemoteRequest(tenantPlan, 'abc')).toMatchObject({
       url: '/api/Admin/Tenant',
       urls: ['/api/Admin/Tenant', '/api/Tenant'],
-      params: { q: 'abc', pageSize: 20 },
+      params: { key: 'abc', pageSize: 20 },
     });
   });
 
   it('关键字为空时首屏请求不带关键字', () => {
     const plan = resolveMapSearchPlan(field({ name: 'TenantId', mapProvider: { entity: 'Tenant' } }));
-    expect(buildMapRemoteRequest(plan, '   ')).toMatchObject({ url: '/api/Admin/Tenant', params: { q: undefined, pageSize: 20 } });
+    expect(buildMapRemoteRequest(plan, '   ')).toMatchObject({ url: '/api/Admin/Tenant', params: { key: undefined, pageSize: 20 } });
 
     const local = resolveMapSearchPlan(field({ name: 'RoleId', dataSource: { '1': '甲' } }));
     expect(buildMapRemoteRequest(local, 'x')).toBeNull();

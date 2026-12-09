@@ -8,18 +8,16 @@
  * 这里放纯函数，供搜索控件与单测复用。
  */
 import type { DataField } from '@newlifex/cube';
+import {
+  buildMapSearchRequest,
+  normalizeMapOptions,
+  readMapProvider as readMapProviderShared,
+  toMapKey,
+  type MapProvider as SharedMapProvider,
+} from '@newlifex/cube';
 
-/** 后端 `/meta.search` 下发的 `mapProvider`（关联表信息） */
-export interface MapProvider {
-  /** 实体名，如 User / Tenant / Department */
-  entity?: string;
-  /** 关联键字段名 */
-  key?: string;
-  /** 关联表主显示字段名 */
-  display?: string;
-  /** 关联表名，用于兜底接口地址 */
-  table?: string;
-}
+/** 后端 `/meta.search` 下发的 `mapProvider`（关联表信息）。共享包已定义，此处取别名保持一致 */
+export type MapProvider = SharedMapProvider;
 
 /** 带扩展元数据的搜索字段（共享包类型暂未声明这些键） */
 export type SearchField = DataField & {
@@ -51,30 +49,27 @@ function pick<T>(source: Record<string, unknown>, name: string): T | undefined {
 }
 
 /**
- * 读取关联表信息，兼容 `mapProvider` / `MapProvider`。
+ * 读取关联表信息。兼容 camelCase / PascalCase 以及被序列化成 JSON 字符串的值。
+ *
+ * 实现已上收到 `@newlifex/cube`，各皮肤同一口径。
  *
  * @param field 搜索字段
  * @returns 关联表信息；未下发时返回 undefined
  */
 export function readMapProvider(field: SearchField): MapProvider | undefined {
-  const raw = pick<Record<string, unknown>>(field as unknown as Record<string, unknown>, 'mapProvider');
-  if (!raw || typeof raw !== 'object') return undefined;
-  const entity = pick<string>(raw, 'entity');
-  if (!entity) return undefined;
+  const provider = readMapProviderShared(field);
+  if (!provider) return undefined;
+
+  // 键与显示字段缺省时补默认值：后端只下发 entity 时，调用方据此拼接口与渲染标签
   return {
-    entity: String(entity),
-    key: pick<string>(raw, 'key') ?? pick<string>(raw, 'Key') ?? 'Id',
-    display: pick<string>(raw, 'display') ?? pick<string>(raw, 'Display') ?? 'Name',
-    table: pick<string>(raw, 'table') ?? undefined,
+    entity: provider.entity,
+    key: provider.key || 'Id',
+    display: provider.display || 'Name',
+    table: provider.table,
+    area: provider.area,
   };
 }
 
-/**
- * 读取映射字段名（`mapField` / `MapField`）。
- *
- * @param field 搜索字段
- * @returns 关联键字段名；无映射时返回空串
- */
 export function readMapField(field: SearchField): string {
   return String(pick<string>(field as unknown as Record<string, unknown>, 'mapField') ?? '');
 }
@@ -185,10 +180,10 @@ export function resolveMapSearchPlan(field: SearchField): MapSearchPlan {
 }
 
 /**
- * 关联字段远程检索的请求参数（URL 由 `entitySearchUrls` 按候选顺序给定）。
+ * 关联字段远程检索的请求参数。
  *
- * 后端实体列表用 `q` 做关键字模糊匹配、`pageSize` 控制条数，这里固定取前 20 条，
- * 避免一次拉回整张关联表。
+ * 关键字参数名与条数上限走共享包 `buildMapSearchRequest`，各皮肤同一口径（统一用 `key`）；
+ * 候选地址的回退顺序是本皮肤特有的（后端部分实体只在 `/api/{entity}` 下可达）。
  *
  * @param plan 搜索方案
  * @param keyword 关键字（空串表示首屏推荐）
@@ -199,16 +194,19 @@ export function buildMapRemoteRequest(
   keyword: string,
 ): { url: string; urls: string[]; params: Record<string, unknown> } | null {
   if (plan.kind !== 'remote') return null;
-  const key = (keyword ?? '').trim() || undefined;
-  if (plan.remote === 'user') {
-    return { url: '/Cube/UserSearch', urls: ['/Cube/UserSearch'], params: { key } };
-  }
-  const urls = entitySearchUrls(plan.provider.entity ?? '');
-  return { url: urls[0] ?? '', urls, params: { q: key, pageSize: 20 } };
+
+  // 关键字参数名统一取共享包口径（key），空关键字也保留该键，便于后端按「无过滤」处理
+  const shared = buildMapSearchRequest(plan.provider, keyword);
+  const urls = plan.remote === 'user' ? [shared.url] : entitySearchUrls(plan.provider.entity ?? '');
+  const params = { ...shared.params };
+  if (plan.remote === 'entity') params.key = (keyword ?? '').trim() || undefined;
+  return { url: urls[0] ?? '', urls, params };
 }
 
 /**
  * 把关联表行映射成下拉选项。
+ *
+ * 实现已上收到 `@newlifex/cube`（键取 `provider.key`、显示字段逐级退回），此处保留历史签名。
  *
  * @param row 关联表行
  * @param provider 关联表信息
@@ -218,20 +216,7 @@ export function toMapOption(
   row: Record<string, unknown>,
   provider: MapProvider,
 ): { value: number | string; label: string } | null {
-  const keyName = provider.key || 'Id';
-  const raw = pick<unknown>(row, keyName) ?? pick<unknown>(row, 'id');
-  if (raw === undefined || raw === null || raw === '') return null;
-
-  const displayName = provider.display || 'Name';
-  const label =
-    (pick<string>(row, displayName) as string | undefined) ||
-    (pick<string>(row, 'displayName') as string | undefined) ||
-    (pick<string>(row, 'name') as string | undefined) ||
-    String(raw);
-
-  // 关联键保持后端原始类型：整型键以数字提交，字符串键原样提交
-  const numeric = typeof raw === 'number' || (typeof raw === 'string' && /^-?\d+$/.test(raw.trim()));
-  return { value: numeric ? Number(raw) : (raw as string), label: String(label) };
+  return normalizeMapOptions(provider, [row])[0] ?? null;
 }
 
 /** 关联键提交值：整型键转数字，其它保持字符串。
@@ -250,8 +235,8 @@ export function toMapSubmitValue(field: SearchField | null | undefined, value: u
     NUMERIC_TYPES.has((field?.typeName ?? '').trim().toLowerCase()) ||
     (value as unknown) instanceof Number;
   if (numeric) {
-    const number = Number(value);
-    if (Number.isFinite(number)) return number;
+    const key = toMapKey(value);
+    if (typeof key === 'number') return key;
   }
   return value as number | string;
 }
