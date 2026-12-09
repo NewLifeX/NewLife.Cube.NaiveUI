@@ -1,7 +1,7 @@
 /**
  * 列宽最小最大自适应（SPA-21s）。
  *
- * 后端 `ListField.MinWidth` / `ListField.ColumnMaxWidth` 以 `minWidth` / `columnMaxWidth`
+ * 后端 `ListField.MinWidth` / `ListField.MaxWidth` 以 `minWidth` / `maxWidth`
  * 下发到元数据。声明区间的列按内容在区间内撑开：短内容贴着最小值，长内容撑到上限后省略并以悬浮提示看全文。
  * 未声明区间的列完全沿用共享包 `resolveColumnWidth` 的既有规则（数值/时间等定宽，字符串自适应）。
  *
@@ -18,7 +18,7 @@ export interface WidthMeta {
   /** 后端下发的列最小宽度（像素） */
   minWidth?: number;
   /** 后端下发的列最大宽度（像素），超过后省略 */
-  columnMaxWidth?: number;
+  maxWidth?: number;
   /** 已由呈现配置给出的固定列宽 */
   width?: number | 'auto';
 }
@@ -50,7 +50,7 @@ function px(value: unknown): number | undefined {
  * - min > max：按 max 收敛，避免出现不可能满足的区间；
  * - 未声明：原样返回调用方传入的固定宽度，不改变既有列宽规则。
  *
- * @param field 字段元数据（至少含 name，可含 minWidth / columnMaxWidth / width）
+ * @param field 字段元数据（至少含 name，可含 minWidth / maxWidth / width）
  * @param fallbackWidth 共享包 resolveColumnWidth 解析出的默认固定宽度（未声明区间时透传）
  * @returns 列宽约束
  */
@@ -98,7 +98,7 @@ const MAX_VAR_PREFIX = '--cube-col-max-';
  * @param columnKey 列键（字段名）
  * @returns CSS 自定义属性名，如 `--cube-col-max-Remark`
  */
-export function columnMaxWidthVar(columnKey: string): string {
+export function maxWidthVar(columnKey: string): string {
   const safe = String(columnKey ?? '').replace(/[^\w-]/g, '_') || 'col';
   return `${MAX_VAR_PREFIX}${safe}`;
 }
@@ -111,10 +111,10 @@ export function columnMaxWidthVar(columnKey: string): string {
  * @param ranges 列键 → 列宽约束
  * @returns 可直接绑定到 `style` 的对象
  */
-export function columnMaxWidthStyle(ranges: Record<string, ColumnWidthRange>): Record<string, string> {
+export function maxWidthStyle(ranges: Record<string, ColumnWidthRange>): Record<string, string> {
   const style: Record<string, string> = {};
   for (const [key, range] of Object.entries(ranges)) {
-    if (range?.ranged && range.maxWidth !== undefined) style[columnMaxWidthVar(key)] = `${range.maxWidth}px`;
+    if (range?.ranged && range.maxWidth !== undefined) style[maxWidthVar(key)] = `${range.maxWidth}px`;
   }
   return style;
 }
@@ -129,5 +129,5 @@ export function columnMaxWidthStyle(ranges: Record<string, ColumnWidthRange>): R
  * @returns 内联样式
  */
 export function columnCellStyle(columnKey: string): Record<string, string> {
-  return { '--cube-max': `var(${columnMaxWidthVar(columnKey)}, 100%)` };
+  return { '--cube-max': `var(${maxWidthVar(columnKey)}, 100%)` };
 }

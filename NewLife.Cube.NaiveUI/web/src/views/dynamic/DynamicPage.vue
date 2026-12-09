@@ -410,7 +410,7 @@ import {
 import { CanvasRenderer } from 'echarts/renderers';
 import { hasChartData, initialMapZoom, isChinaMapRegistered, isMapChart, mapProvinceNames, normalizeMapOption, setChinaMapRegistered, staticBaseUrl, withMapGeo, chinaMapAssetUrl, rebuildChartInstances, type ChartOptionLike } from '@/utils/chart';
 import { CHINA_MAP_NAME } from '@/utils/chinaMap';
-import { columnCellStyle, columnMaxWidthStyle, resolveColumnWidthRange, shouldEllipsisColumn, type ColumnWidthRange } from '@/utils/columnWidth';
+import { columnCellStyle, maxWidthStyle, resolveColumnWidthRange, shouldEllipsisColumn, type ColumnWidthRange } from '@/utils/columnWidth';
 import { columnPurpose, auditResultOf, auditColumnWidth } from '@/utils/auditLayout';
 import type { SearchField } from '@/utils/mapSearch';
 import * as echarts from 'echarts';
@@ -964,7 +964,7 @@ function onColumnPrefsChange(prefs: ColumnPrefs) {
   void cubeApi.config.savePageSetting('columns', typePath.value, { ...prefs }).catch(() => undefined);
 }
 
-/** 列宽约束（SPA-21s）：后端声明 minWidth/columnMaxWidth 的列按内容自适应，未声明的回退共享包估算 */
+/** 列宽约束（SPA-21s）：后端声明 minWidth/maxWidth 的列按内容自适应，未声明的回退共享包估算 */
 function columnRange(field: DataField) {
   return resolveColumnWidthRange(field as SearchField, resolveColumnWidth(field));
 }
@@ -1012,7 +1012,7 @@ function isBooleanType(field: DataField): boolean {
  * 只有看起来像审计日志的页面（布尔结论列或详情列）才补充默认区间，普通列表不受影响。
  */
 const auditColumns = computed(() => {
-  const widths = new Map<string, { minWidth: number; columnMaxWidth: number }>();
+  const widths = new Map<string, { minWidth: number; maxWidth: number }>();
   const fields = displayFields.value;
   const hasAuditShape = fields.some((field) => {
     const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
@@ -1021,7 +1021,7 @@ const auditColumns = computed(() => {
   if (!hasAuditShape) return widths;
   for (const field of fields) {
     const meta = field as SearchField;
-    const declared = meta.minWidth !== undefined || meta.columnMaxWidth !== undefined;
+    const declared = meta.minWidth !== undefined || meta.maxWidth !== undefined;
     // 结论列只给布尔结论补默认宽度，业务状态列保持原样
     const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
     const width = purpose.isResult && !isBooleanType(field) ? undefined : auditColumnWidth(field.name, field.typeName, declared);
@@ -1034,12 +1034,12 @@ const auditColumns = computed(() => {
 const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
   const list: DataTableColumns<Record<string, unknown>> = displayFields.value.map((field) => {
     const label = field.header || field.displayName || field.name;
-    // 列宽：后端声明 minWidth/columnMaxWidth 的列按内容自适应（SPA-21s），未声明的沿用共享包规则
+    // 列宽：后端声明 minWidth/maxWidth 的列按内容自适应（SPA-21s），未声明的沿用共享包规则
     const range = columnRange(field);
     const purpose = columnPurpose(field.name, field.typeName, hasDict(field));
     const audit = auditColumns.value.get(field.name.toLowerCase());
     const minWidth = audit ? audit.minWidth : range.minWidth;
-    const maxWidth = audit ? audit.columnMaxWidth : range.maxWidth;
+    const maxWidth = audit ? audit.maxWidth : range.maxWidth;
     return {
       title: virtualHeader(field, label, t('list.virtual')),
       key: field.name,
@@ -1078,7 +1078,7 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
 const columnWidthVars = computed(() => {
   const ranges: Record<string, ColumnWidthRange> = {};
   for (const field of displayFields.value) ranges[field.name] = columnRange(field);
-  return columnMaxWidthStyle(ranges);
+  return maxWidthStyle(ranges);
 });
 
 /**

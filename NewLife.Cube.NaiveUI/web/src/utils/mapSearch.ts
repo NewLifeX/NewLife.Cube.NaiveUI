@@ -28,7 +28,7 @@ export type SearchField = DataField & {
   /** 列最小宽度（列表字段） */
   minWidth?: number;
   /** 列最大宽度（列表字段） */
-  columnMaxWidth?: number;
+  maxWidth?: number;
 };
 
 const NUMERIC_TYPES = new Set([

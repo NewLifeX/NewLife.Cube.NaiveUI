@@ -64,7 +64,7 @@ export function columnPurpose(name: string, typeName?: string, hasDataSource = f
 /**
  * 审计日志页的列宽建议。
  *
- * 后端已通过 `minWidth` / `columnMaxWidth` 下发区间，这里只对未声明区间的列补默认值：
+ * 后端已通过 `minWidth` / `maxWidth` 下发区间，这里只对未声明区间的列补默认值：
  * 结论列窄而醒目、详情列最宽、时间列适中。已声明区间的列不覆盖，尊重后端配置。
  *
  * @param name 字段名
@@ -76,18 +76,18 @@ export function auditColumnWidth(
   name: string,
   typeName: string | undefined,
   declared: boolean,
-): { minWidth: number; columnMaxWidth: number } | undefined {
+): { minWidth: number; maxWidth: number } | undefined {
   if (declared) return undefined;
   const info = columnPurpose(name, typeName);
   switch (info.purpose) {
     case 'result':
-      return { minWidth: 90, columnMaxWidth: 120 };
+      return { minWidth: 90, maxWidth: 120 };
     case 'detail':
-      return { minWidth: 320, columnMaxWidth: 640 };
+      return { minWidth: 320, maxWidth: 640 };
     case 'time':
-      return { minWidth: 90, columnMaxWidth: 160 };
+      return { minWidth: 90, maxWidth: 160 };
     case 'action':
-      return { minWidth: 100, columnMaxWidth: 180 };
+      return { minWidth: 100, maxWidth: 180 };
     default:
       return undefined;
   }
