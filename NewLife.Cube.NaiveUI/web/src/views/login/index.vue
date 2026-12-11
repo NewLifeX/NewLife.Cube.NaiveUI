@@ -91,6 +91,8 @@
                 </div>
               </div>
             </n-form-item>
+            <!-- 多租户：明确告知正在登录哪个租户（后端已用 EnableTenant && LoginShowTenant 合成该开关） -->
+            <n-alert v-if="tenantTip" type="info" :bordered="false" class="tenant-tip">{{ tenantTip }}</n-alert>
             <n-form-item v-if="enableTenant" :label="t('login.tenantCode')">
               <n-input v-model:value="tenantCode" :placeholder="t('search.enter', t('login.tenantCode'))" clearable />
             </n-form-item>
@@ -262,6 +264,12 @@ const mailEnabled = computed(() => loginConfig.value?.login?.mail === true);
 const registerEnabled = computed(() => loginConfig.value?.register?.enabled === true);
 const forgotEnabled = computed(() => smsEnabled.value || mailEnabled.value);
 const enableTenant = computed(() => loginConfig.value?.enableTenant === true);
+// 已开启「登录页显示租户」且解析到租户时提示，避免用户进到默认租户而毫不知情
+const tenantTip = computed(() => {
+  const cfg = loginConfig.value;
+  if (!cfg?.loginShowTenant || !cfg.tenantName) return '';
+  return t('login.signingIn', cfg.tenantName);
+});
 const ssoPending = computed(() => route.query.ssoPending === '1');
 
 onMounted(async () => {
