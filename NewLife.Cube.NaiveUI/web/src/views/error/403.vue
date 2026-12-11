@@ -12,12 +12,17 @@
           <dt>{{ t('status.currentRoute') }}</dt>
           <dd class="mono">{{ route.fullPath }}</dd>
         </div>
+        <div v-if="tenantHint">
+          <dt>{{ t('当前租户') }}</dt>
+          <dd>{{ tenantHint }}</dd>
+        </div>
         <div>
           <dt>{{ t('status.advice') }}</dt>
           <dd>{{ t('status.forbiddenAdvice') }}</dd>
         </div>
       </dl>
       <n-space>
+        <n-button v-if="canSwitchTenant" @click="router.push('/account/tenants')">{{ t('切换租户') }}</n-button>
         <n-button type="primary" @click="router.push('/home')">{{ t('common.backHome') }}</n-button>
         <n-button @click="router.back()">{{ t('common.backPrev') }}</n-button>
         <n-button quaternary @click="copyAddress">{{ t('status.copyAddress') }}</n-button>
@@ -27,13 +32,22 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
 import { t } from '@/utils/i18n';
+import { useUserStore } from '@/stores/user';
+import { canSwitchFromDenied, deniedTenantHint } from '@/utils/tenantDenied';
 
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();
+const userStore = useUserStore();
+
+// 多租户：提示与切换入口的判定抽到 utils/tenantDenied（提示受 TenantDeniedTip 控制，
+// 切换入口不受它影响，否则关掉提示后用户就没有换租户的出口）
+const tenantHint = computed(() => deniedTenantHint(userStore.userInfo));
+const canSwitchTenant = computed(() => canSwitchFromDenied(userStore.userInfo));
 
 function copyAddress() {
   void navigator.clipboard?.writeText(window.location.href);
