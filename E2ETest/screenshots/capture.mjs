@@ -199,10 +199,9 @@ async function restoreAi(page, state) {
 
 /** 关键字过滤演示用户 */
 async function searchDemo(page, lang) {
-  const placeholder = lang === 'en-US' ? 'Enter keyword' : '请输入关键字';
-  const button = lang === 'en-US' ? 'Search' : '搜索';
-  await page.getByPlaceholder(placeholder).first().fill('demo');
-  await page.getByRole('button', { name: button, exact: true }).click();
+  // 新版后端元数据已移除 Q/keyword 搜索字段；刚写入的 demo_ 用户按编号倒序位于第一页顶部，
+  // 这里只等表格行就绪，不再输入已被移除的关键字。
+  void lang;
   await page
     .waitForFunction(() => document.querySelectorAll('.n-data-table-tbody .n-data-table-tr').length >= 6, null, { timeout: 15000 })
     .catch(() => {});
@@ -307,6 +306,14 @@ async function captureLanguage(browser, lang) {
   await page.locator('.profile-card').waitFor({ timeout: 30000 });
   await settle(page, 900);
   shots.push(await shot(page, dir, 'user-center'));
+
+  // 管理员用户上下文：用户详情页顶部的 UserNav（资料详情 / 关联账号 / 令牌 / OAuth / 日志 / 通知）
+  const meRes = await page.request.get('/Auth/Info');
+  const me = (await meRes.json().catch(() => null))?.data ?? {};
+  await page.goto(`/Admin/User/Detail?Id=${Number(me.id) || 1}`);
+  await page.locator('[data-testid="user-nav"]').waitFor({ timeout: 30000 });
+  await settle(page, 900);
+  shots.push(await shot(page, dir, 'user-nav'));
 
   await mockAi(page, lang);
   await page.goto('/Admin/User');
