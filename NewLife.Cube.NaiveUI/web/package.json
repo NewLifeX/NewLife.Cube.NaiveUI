@@ -12,7 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@newlifex/cube": "0.3.0-beta.20261209101515",
+    "@newlifex/cube": "0.3.0-beta.20261219164719",
     "@vicons/ionicons5": "^0.12.0",
     "echarts": "^6.1.0",
     "marked": "^18.4.0",

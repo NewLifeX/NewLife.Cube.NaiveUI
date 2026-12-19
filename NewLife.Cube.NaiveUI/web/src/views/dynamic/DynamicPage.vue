@@ -529,6 +529,8 @@ const state = reactive<PageState>({
   statData: null,
   pagination: { pageIndex: 1, pageSize: 20, totalCount: 0 },
   chartList: [],
+  cards: [],
+  charts: [],
   loading: false,
   formLoading: false,
   pageSetting: null,
