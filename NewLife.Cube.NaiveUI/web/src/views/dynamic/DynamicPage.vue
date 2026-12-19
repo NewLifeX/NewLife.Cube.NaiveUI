@@ -355,7 +355,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type VNodeChild } from 'vue';
+import { computed, h, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type VNode, type VNodeChild } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   NButton,
