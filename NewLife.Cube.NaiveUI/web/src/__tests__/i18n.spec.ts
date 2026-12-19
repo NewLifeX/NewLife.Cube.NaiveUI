@@ -45,7 +45,8 @@ describe('词表即时切换', () => {
   });
 
   it('浏览器语言检测在无 navigator 时回退 zh-CN', () => {
+    // CI runner 的 navigator.language 是 en-US；这里显式模拟“无 navigator”，避免环境依赖
+    vi.stubGlobal('navigator', undefined);
     expect(detectBrowserLanguage()).toBe('zh-CN');
   });
 });
-
