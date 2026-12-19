@@ -1,5 +1,6 @@
 <template>
   <div class="tenants-page" data-testid="tenants-page">
+    <UserNav />
     <n-card :title="t('tenant.title')" class="tenants-card">
       <template #header-extra>
         <n-space :size="8">
@@ -69,6 +70,7 @@ import { computed, h, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NTag, useMessage, type DataTableColumns } from 'naive-ui';
 import { fetchTenants, switchTenant, switchingTenantId as switching, TenantSwitchBusyError } from '@/api/tenants';
+import UserNav from '@/components/UserNav.vue';
 import { useUserStore } from '@/stores/user';
 import {
   canSwitchTenant,

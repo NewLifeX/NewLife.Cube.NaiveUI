@@ -1,5 +1,6 @@
 <template>
   <div class="security-page">
+    <UserNav />
     <n-spin :show="loading">
       <n-space vertical :size="16">
         <n-card :title="t('account.securityTitle')">
@@ -163,6 +164,7 @@ import { useRouter } from 'vue-router';
 import { NButton, NPopconfirm, useDialog, useMessage, type DataTableColumns } from 'naive-ui';
 import type { BindsResult, LoginConfig, UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
+import UserNav from '@/components/UserNav.vue';
 import { validatePassword, validatePasswordConfirm } from '@/utils/password';
 import { t } from '@/utils/i18n';
 
@@ -486,5 +488,4 @@ onBeforeUnmount(() => {
   border-color: var(--n-error-color, #d03050);
 }
 </style>
-
 

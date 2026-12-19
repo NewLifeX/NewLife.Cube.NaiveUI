@@ -1,5 +1,6 @@
 <template>
   <div class="dynamic-page">
+    <UserNav />
     <n-spin v-if="initializing" class="page-loading" size="large" :description="t('common.pageLoading')" />
 
     <!-- 元数据不可用：友好降级，避免白屏（H-07） -->
@@ -420,6 +421,7 @@ import ColumnSetting from '@/components/ColumnSetting.vue';
 import FieldInput from '@/components/FieldInput.vue';
 import ImportResultDialog from '@/components/ImportResultDialog.vue';
 import SearchBar from '@/components/SearchBar.vue';
+import UserNav from '@/components/UserNav.vue';
 import { registerAiFillTarget } from '@/utils/aiFormBridge';
 import { resetAiPageContext, setAiPageContext } from '@/utils/aiContext';
 import {
@@ -456,6 +458,7 @@ import { getPageRenderer, resolveCellRenderer, resolveToolbarRenderer } from '@/
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
 import { readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
 import { isTenantMemberPath, mergeTenantScope, parseTenantId } from '@/utils/tenantScope';
+import { applyUserContextSearch, buildUserContextSearch, isUserContextAllowed } from '@/utils/userNav';
 import { t } from '@/utils/i18n';
 
 const route = useRoute();
@@ -1340,6 +1343,8 @@ async function loadMeta(refresh = false) {
 
     await logic.loadFields(typePath.value);
     if (isStale()) return;
+    // 用户上下文关联列表：把 URL 的 userId / channel 带入初始搜索条件（刷新后也保持过滤）
+    applyUserContextQuery();
     installColumnPrefs(scope);
     await loadChartData(scope);
     if (isStale()) return;
@@ -1953,6 +1958,20 @@ function toolbarButtonType(item: ToolbarItem): 'primary' | 'default' | 'tertiary
   return 'default';
 }
 
+/** 用户上下文关联列表：把 URL 的 userId / channel 写入搜索条件，刷新后仍保持过滤。 */
+function applyUserContextQuery() {
+  if (
+    !isUserContextAllowed({
+      query: route.query as Record<string, unknown>,
+      currentUserId: Number(userStore.userInfo?.id) || 0,
+      isSystemAdmin: userStore.userInfo?.isSystemAdmin === true,
+    })
+  ) {
+    return;
+  }
+  applyUserContextSearch(typePath.value, route.query as Record<string, unknown>, searchFields.value, searchForm);
+}
+
 function currentQuery(): Record<string, unknown> {
   // 租户关系页先剔除搜索字段中所有 TenantId 变体，再合并唯一入口 tenantId；
   // 其它实体页不启用路由租户作用域，保留自身 TenantId 筛选与本仓原有 URL 行为。
@@ -2236,6 +2255,20 @@ watch(
     viewMode.value = 'table';
     resetAiPageContext();
     void loadMeta();
+  },
+);
+
+// 同一用户关联列表仅切换 ?userId / channel 时（例如目标用户从 A 改到 B），重新应用过滤并刷新
+watch(
+  [
+    () => typePath.value,
+    () => JSON.stringify(buildUserContextSearch(typePath.value, route.query as Record<string, unknown>)),
+  ],
+  ([path, nextKey], [oldPath, prevKey]) => {
+    if (path !== oldPath || nextKey === prevKey || !state.searchFields.length) return;
+    applyUserContextQuery();
+    pagination.current = 1;
+    void loadData();
   },
 );
 

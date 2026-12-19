@@ -1,5 +1,6 @@
 <template>
   <div class="profile-page">
+    <UserNav />
     <n-spin :show="loading">
       <div class="profile-shell">
         <aside class="profile-side">
@@ -166,6 +167,7 @@ import { useMessage } from 'naive-ui';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { fetchTenants } from '@/api/tenants';
+import UserNav from '@/components/UserNav.vue';
 import { useUserStore } from '@/stores/user';
 import {
   describeTenantFailure,
@@ -488,5 +490,4 @@ onMounted(() => {
   }
 }
 </style>
-
 
