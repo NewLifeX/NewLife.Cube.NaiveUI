@@ -1,15 +1,17 @@
 # NaiveUI 皮肤设计说明
 
-> 版本：v1.0 | 日期：2026-12-04
+> 版本：v2.0 | 日期：2026-12-20
 > 设计稿：[NaiveUI-设计稿.html](NaiveUI-设计稿.html)
 > 依据：[设计稿基线](../../../../../NewLife.Cube/Doc/UI设计/设计稿/README.md)、[皮肤功能清单](../../../../../NewLife.Cube/Doc/UI设计/皮肤功能清单.md)、本仓库 [功能清单](../../../功能清单.md) 与 [架构设计](../../../架构设计.md)
 
 
 > **版本更新（2026-12-04）**：仓库已升级 naive-ui **2.45.3**、vue **3.5.47**、vue-router **5.6.1**、pinia **4.1.0**、vite **8.4.1**、@vitejs/plugin-vue **6.1.1**、vue-tsc **3.3.14**、TypeScript **5.9.3**、echarts **6.1.0**、vitest **5.1.2**。设计稿为手写 naive 视觉层（无组件 CSS CDN）。业务源码零改动，pnpm build 与 110 个单测通过。
+>
+> **版本更新（2026-12-20）**：v2.0 设计稿优化。新增第十屏“用户导航（UserNav）”：本人账户（资料 / 账号安全 / 我的租户）与系统管理员查看用户（资料详情 / 关联账号 / 令牌 / OAuth 日志 / 操作日志 / 通知记录）两类上下文、手机 390px 横向滚动渐隐，以及加载、目标不存在、无权限、无目标、长用户名、键盘焦点六个状态；账户屏顶部加入真实位置的 UserNav，并移除页头重复的“安全设置”按钮；全站交互补 `:focus-visible` 主色描边。仍为单文件离线稿（无外部脚本、无 CDN、无网络请求），已在 Chromium 1440 / 390 宽度检查核心画面（控制台 0 错误、无页面级横向溢出）。
 
 ## 1. 概述与定位
 
-本设计稿是 NewLife 魔方第三代 SPA 皮肤 NaiveUI 的九屏静态规格。目标不是"再画一套后台"，而是把《皮肤功能清单》中**当前实现缺失或不足的部分先定成可评审的界面**，再按屏落地。
+本设计稿是 NewLife 魔方第三代 SPA 皮肤 NaiveUI 的十屏静态规格。目标不是"再画一套后台"，而是把《皮肤功能清单》中**当前实现缺失或不足的部分先定成可评审的界面**，再按屏落地。
 
 **现有缺口优先**（依据《皮肤完成度对比报告》§6.5 与本仓库功能清单）：
 
@@ -88,7 +90,7 @@
 
 **颜色红线**：品牌十六进制只出现在 `:root` 与暗色覆盖块；其余组件一律引用令牌。设计稿中的颜色字段值（`#18a058`、`#2080f0` 等）是业务数据，不是设计令牌。
 
-## 4. 九屏说明
+## 4. 十屏说明
 
 ### 4.1 登录与账号（`#screen-login`，A-01～A-08、J-01）
 
@@ -153,6 +155,52 @@
 - 401 跳登录并保留 redirect；403 不清会话；429 按 `Retry-After` 倒计时；5xx 保留筛选并给 traceId。
 - 所有错误页提供重试/返回/复制 traceId；令牌只走 `Authorization`，SSE 用一次性 ticket。
 
+### 4.10 用户导航（UserNav，v2.0 新增，屏 10）
+
+**两类上下文，共用一个组件。** 入口位置固定：多标签栏下方、页头与主内容上方，作为页面内容的第一块（与多标签栏 12px，与页头 12px）；顶栏用户下拉仍是全局入口。普通列表、工作台等无关页面不显示。
+
+| 上下文 | 何时出现 | 导航项（本皮肤实际路径） | 目标编号 |
+| --- | --- | --- | --- |
+| 本人账户 `account` | 路由为 `/account/profile`、`/account/security`、`/account/tenants` | 资料 `/account/profile`；账号安全 `/account/security`；我的租户 `/account/tenants`（仅 `enableTenant === true`；已在租户页时保持可见，避免开关短暂为 false 时导航项消失） | 不需要编号；不发目标摘要请求 |
+| 管理员查看用户 `user` | `isSystemAdmin === true` 且路径为 `/Admin/User/Detail`（兼容 `/Detail/:id`）、`/Admin/User/Edit`、`/Admin/UserConnect`、`/Admin/UserToken`、`/Admin/OAuthLog`、`/Admin/Log`、`/Admin/NotificationRecord`，并能解析出正整数目标 | 资料详情、关联账号、令牌、OAuth 日志、操作日志、通知记录 | 路由参数 `id` → `userId` → `Id` / `id`（仅 Detail / Edit）；关联列表上普通记录的 id 不当作目标 |
+
+**链接与激活**（保持本皮肤 vue-router 的既有路径格式，全部用 `RouterLink` 站内跳转，不整页刷新）：
+
+- 资料详情：`/Admin/User/Detail?Id={id}`（如将来已有 `/Detail/:id` 用户详情页，保留该地址兼容）；`/Admin/User/Edit` 也激活“资料详情”。
+- 关联账号：`/Admin/UserConnect?userId={id}`；令牌：`/Admin/UserToken?userId={id}`；OAuth 日志：`/Admin/OAuthLog?userId={id}`；操作日志：`/Admin/Log?userId={id}`；通知记录：`/Admin/NotificationRecord?userId={id}&channel=InApp`。
+- 激活项按路径判定；**Edit 激活资料**；仅带与目标相关的查询参数（`userId` / `Id` / 固定的 `channel=InApp`），不照搬当前页面的筛选与分页。
+
+**权限边界**：
+
+- 仅 `isSystemAdmin === true` 才展示他人用户上下文；缺该字段按无权限。非系统管理员即使在 URL 里手工加 `?userId=`，也不显示导航、不解析他人目标、不发目标摘要请求、不生成指向他人的链接。
+- 只有能解析出正整数目标时才显示管理员上下文；0、负数、小数、十六进制、带其他字符、数组中的非首项都不算。无目标（例如 `/Admin/UserConnect` 直接打开）不显示。
+- 为显示目标姓名而发起的摘要请求是可选增强：失败或无权时回退“用户 #id”，不阻塞导航、不显示邮箱等敏感字段、不写 localStorage。
+
+**尺寸与布局**：本人账户条高 44px（`--brand-soft` 图标 32×32）；管理员条高 50px（返回 32×32 + 头像 36×36 + 编号胶囊 22px）；导航项最小高 40px（满足触控）、桌面单行，`gap: 2px`、水平内边距 11px；上下文右侧 12px + 1px `--border` 分隔线，条内 gap 10px。≤760px 时管理员上下文独占第一行、导航项换第二行并横向滚动；本人账户隐藏“账号中心”标签只留三项。RTL 使用逻辑方向。
+
+**状态**：加载时先显示“用户 #id”，条高固定 50px，摘要返回只替换文字；目标不存在 / 摘要无权读取都回退“用户 #id”（可带“资料不可用”），不显示敏感字段；非管理员或无目标时**整条不渲染**；长用户名单行省略（姓名 max-width 220px，窄屏受 flex 约束），`title` 保留全文，编号和激活项不被挤掉。
+
+**横向溢出**：导航项 `flex: none` + `white-space: nowrap`，滚动容器 `overflow-x: auto`、隐藏滚动条、`scroll-snap-type: x proximity`；右侧 28px 由透明到 `--bg-card` 的渐隐提示，滚到尽头消失；页面本身不产生横向滚动。
+
+**可访问性与主题令牌**：`nav aria-label`、列表 `role="list"` / 项 `role="listitem"`、当前项 `aria-current="page"`、图标 `aria-hidden`、返回按钮独立 `aria-label`；Tab 顺序与视觉一致、Enter 打开、`:focus-visible` 2px 主色描边（offset 1px）；触控目标 ≥40px。颜色只用 `--text-1/2/3`、`--bg-card`、`--bg-hover`、`--border`、`--brand`、`--brand-soft`、`--radius`、`--radius-pill`，暗色由 `[data-theme=dark]` 自动覆盖，不写死颜色。
+
+**保留 / 改进 / 新增（v2.0）**
+
+| 类别 | 内容 |
+| --- | --- |
+| 保留 | 原九屏的身份卡、资料表单、登录日志、安全卡（改密 / 联系方式 / MFA / 注销）、令牌表与 `--brand #18a058` 的 Naive 视觉语言；所有原有功能编号 |
+| 改进 | 账户页头去掉重复的“安全设置”按钮，主路径统一到 UserNav；全站交互补 `:focus-visible` 主色描边（原依赖浏览器默认）；账户入口从分散按钮收敛为 44px 单行条，明确当前项与 40px 触控高度；导航条只用令牌，暗色自动跟随 |
+| 新增 | 屏 10（两类上下文 + 手机溢出 + 6 个状态）；账户屏顶部真实位置的 UserNav；目标编号解析与权限边界规格、摘要失败回落、长文本省略、渐隐滚动提示、`aria-current` / `role` 约定 |
+
+**验收点（G-04 / H-08）**
+
+- [ ] 本人从资料切到账号安全、再切到我的租户，激活态正确且页面可用；`enableTenant=false` 时租户项隐藏，租户页本身仍保留该项。
+- [ ] 系统管理员从用户详情进入上下文，资料详情 / 关联账号 / 令牌 / OAuth 日志 / 操作日志 / 通知记录六项可依次切换，目标 id 全程保持（`userId` / `Id` 与 `channel=InApp` 正确），刷新后仍可用，Edit 激活资料。
+- [ ] 非管理员（或缺少 `isSystemAdmin`）手工带 `?userId=` 不显示 UserNav、不请求他人摘要；无目标 / 非用户路径不显示。
+- [ ] 手机宽度（390）导航项可横向滚动且页面级无横向溢出；右侧渐隐提示存在；Tab 可聚焦，`:focus-visible` 可见，Enter 可跳转。
+- [ ] 加载、目标不存在、无权限、长用户名四态符合上文；不出现敏感字段或 localStorage 残留。
+- [ ] 回归：普通无关页面（列表 / 工作台 / 通知等）不显示 UserNav；暗色主题下颜色全部来自令牌。
+
 ## 5. 落地映射（`web/src` 真实文件）
 
 | 设计稿区域 | 现有文件 | 处理方式 |
@@ -166,7 +214,8 @@
 | 表单与字段 | `components/FieldInput.vue`、`UploadField.vue`、`RichTextField.vue`、`JsonField.vue`、`IconSelect.vue`、`utils/form.ts` | 按设计稿补分组、全宽、错误摘要、未保存确认；控件仍走 `resolveControl` |
 | 工作台 | `views/home/index.vue` | 复用 `createWorkbenchLoader`/`buildWorkbenchView`/`moveWidget`；补 12 栅格视觉与 AI 卡 |
 | 登录/注册/找回/激活 | `views/login/index.vue`、`register.vue`、`forgot-password.vue`、`views/activate/index.vue` | 按设计稿补分支卡与错误态；密码继续走 Challenge |
-| 个人中心与安全 | `views/account/profile.vue`、`security.vue` | 复用现有改密/联系方式/MFA/注销；补语言与 RTL 面板 |
+| 个人中心与安全 | `views/account/profile.vue`、`security.vue`、`tenants.vue` | 复用现有改密/联系方式/MFA/注销；补语言与 RTL 面板；页头插入 UserNav（v2.0） |
+| 用户导航（v2.0） | 新增 `components/UserNav.vue`、`utils/userNav.ts`；接入 `views/account/*` 与 `views/dynamic/DynamicPage.vue` | 本人账户 + 系统管理员查看用户两类上下文，路径级激活与权限边界见 §4.10；目标摘要失败回落“用户 #id” |
 | 错误页 | `views/error/403.vue`、`404.vue` | 扩展为 401/429/500/离线/加载统一状态组件 |
 | 通知域 | **待新增** `views/notify/index.vue`、`components/NotificationBell.vue`、`utils/notify.ts` | 按 `/Notify/*` 实现铃铛、列表、详情、偏好、SSE 与设备注册 |
 | 系统管理特殊页 | **待新增** `views/admin/RolePermission.vue`、`UserRole.vue`、`Settings.vue`、`FileManager.vue`、`SpecialPage.vue` | 按 `/api/Admin/*` 实现；H-07 复用 `NResult` 说明页 |
@@ -189,11 +238,12 @@
 
 ### 7.1 设计稿自检
 
-- [x] `<section class="screen">` 与 `</section>` 各 9 个；9 个 `id="screen-*"`；`.spec-bar` 9 个。
+- [x] `<section class="screen">` 与 `</section>` 各 10 个；10 个 `id="screen-*"`；`.spec-bar` 10 个（v2.0 新增 `screen-usernav`）。
 - [x] 无重复 `id`；无空壳内容与未完成标记；所有 `#screen-*` 相对链接可解析。
-- [x] 工具条 9 屏切换、`location.hash` 同步、刷新恢复、Alt+1…9 / Alt+←→。
+- [x] 工具条 10 屏切换、`location.hash` 同步、刷新恢复、Alt+1…9 / 0（第 10 屏）/ Alt+←→。
+- [x] v2.0 用户导航屏在 Chromium 1440 / 390 宽度离线（file://）检查：控制台 0 错误、无页面级横向溢出、关键画面截图人工核验。
 - [x] 明暗切换写入 `html[data-theme]`；宽度 1440 / 2560 / 390。
-- [x] 无头浏览器 1440 与 390 抽检 9 屏：无页面级横向溢出，控制台 0 错误。
+- [x] 无头浏览器 1440 与 390 抽检 10 屏：无页面级横向溢出，控制台 0 错误；页面无任何外部链接 / 脚本 / 样式依赖。
 - [x] 头像与图标全部内联 SVG，不依赖 CDN。
 
 ### 7.2 实现验收（按功能编号）
@@ -205,6 +255,7 @@
 - [ ] E-01～E-03：KPI、监控、布局拖动/隐藏/保存/重置、AI 诊断 SSE。
 - [ ] F-01～F-04：铃铛、消息中心、已读/处理/删除、偏好、SSE 重连、设备注册。
 - [ ] G-01～G-03：资料、改密、联系方式、第三方绑定、MFA、关闭账号。
+- [ ] G-04 / H-08（v2.0）：UserNav 两类上下文、六类管理员项、权限边界、手机横滚与六种状态按 §4.10 验收。
 - [ ] H-01～H-07：通用实体页、角色权限树、用户角色、设置中心、文件管理、特殊页入口、无 meta 降级。
 - [ ] I-01：AI 助手入口受 `features.ai.enabled` 控制，Markdown/Mermaid/表单桥接可用。
 - [ ] J-01～J-05：词表即时切换、`html lang/dir`、加载/空/错误/重试、危险确认、XSS 清理、视觉令牌一致。
