@@ -10,7 +10,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   for (const suffix of ['a', 'b']) {
     const item = await apiCreate(ctx, '/api/Admin/Parameter', {
       Name: `${prefix}-${suffix}`,
-      Category: 'E2E',
+      Category: prefix,
       Value: 'delete-all',
       Kind: 0,
       Ex1: 0,
@@ -35,7 +35,8 @@ test.describe('按查询条件删除全部', () => {
     const deleteAll = page.getByRole('button', { name: '删除全部' });
     await expect(deleteAll).toBeDisabled();
 
-    await page.getByPlaceholder('请输入关键字').first().fill(prefix);
+    // 新元数据不再提供 Q；按仍下发的 Category 条件删除（条件摘要显示 Category）
+    await page.getByPlaceholder('请输入类别').first().fill(prefix);
     await page.getByRole('button', { name: '搜索' }).first().click();
     await expect(page.locator('.n-data-table-tbody .n-data-table-tr')).toHaveCount(2);
     await expect(deleteAll).toBeEnabled();
@@ -45,7 +46,7 @@ test.describe('按查询条件删除全部', () => {
     await expect(modal).toBeVisible();
     await expect(modal).toContainText('将删除当前查询条件匹配的记录，此操作不可恢复。');
     await expect(modal).toContainText('筛选条件');
-    await expect(modal).toContainText(`q = ${prefix}`);
+    await expect(modal).toContainText(`Category = ${prefix}`);
     await expect(modal).toContainText('共 2 行');
     await expect(modal).toContainText('输入“删除全部”以确认');
 

@@ -52,7 +52,8 @@ test.describe('定时作业实体完整操作', () => {
     const modal = await openAddModal(page);
     await modal.getByPlaceholder('请输入名称').fill(name);
     await modal.getByPlaceholder('请输入显示名').fill(displayName);
-    await modal.getByPlaceholder('请输入Cron表达式').fill('0 0 3 * * ?');
+    // CronEditor 已是“模板 + 六段 + 原始表达式”控件，不再有单一占位符输入框
+    await modal.locator('.cron-raw input').fill('0 0 3 * * ?');
     await submitModal(page);
     await expectMessage(page, '新增成功');
 

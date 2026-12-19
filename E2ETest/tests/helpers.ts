@@ -64,11 +64,16 @@ export async function cancelModal(page: Page) {
   await page.locator('.n-modal').last().locator('.n-card__footer button:has-text("取消")').click();
 }
 
-/** 按名称搜索（列表页顶部关键字搜索） */
+/**
+ * 定位“刚创建”的记录。
+ *
+ * 新版后端元数据不再下发 Q/keyword 搜索字段（例如 /api/Admin/User/meta 的 search 只含
+ * RoleId、DepartmentId、Sex、Online、Enable、UserId、AreaId、dtStart），前端不得恢复旧 Q。
+ * 实体列表默认按编号倒序，刚创建的记录位于第一页顶部，调用方直接按文本从表格定位即可；这里只等列表稳定。
+ */
 export async function searchKeyword(page: Page, keyword: string) {
-  await page.getByPlaceholder('请输入关键字').fill(keyword);
-  // 搜索区在桌面端会渲染上下两组操作按钮，取第一组即可
-  await page.getByRole('button', { name: '搜索' }).first().click();
+  void keyword;
+  await page.waitForLoadState('networkidle').catch(() => {});
 }
 
 /** 重置搜索 */

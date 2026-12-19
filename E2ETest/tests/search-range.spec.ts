@@ -16,7 +16,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   ctx = await playwright.request.newContext({ baseURL, storageState: '.auth/admin.json' });
   const item = await apiCreate(ctx, '/api/Admin/Parameter', {
     Name: prefix,
-    Category: 'E2E',
+    Category: prefix,
     Value: 'date-range',
     Kind: 0,
     Ex1: 0,
@@ -44,7 +44,8 @@ test.describe('搜索区间控件', () => {
 
     await start.fill(`${day(0)} 00:00:00`);
     await end.fill(`${day(0)} 23:59:59`);
-    await page.getByPlaceholder('请输入关键字').first().fill(prefix);
+    // Q 关键字字段已随新版元数据移除：配合仍下发的 Category 条件锁定本条记录
+    await page.getByPlaceholder('请输入类别').first().fill(prefix);
     const todayRequest = page.waitForRequest(
       (request) => request.url().includes('/api/Admin/Parameter?') && request.url().includes('dtStart'),
       { timeout: 10_000 },

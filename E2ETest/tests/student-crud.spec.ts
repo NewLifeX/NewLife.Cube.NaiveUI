@@ -92,17 +92,21 @@ test.describe('字典参数实体完整操作', () => {
     await expect(page.locator('.n-modal')).toBeHidden();
   });
 
-  test('搜索与空状态：无匹配显示暂无数据，重置恢复', async ({ page }) => {
+  test('搜索与空状态：按类别筛选无匹配显示暂无数据，重置恢复', async ({ page }) => {
     const name = uniqueName('E2E参数搜索');
-    const row = await createParameter(ctx, name);
+    const category = uniqueName('E2E搜索类别');
+    const row = await createParameter(ctx, name, category);
     createdIds.push(row.id);
 
     await page.goto('/Admin/Parameter');
-    await searchKeyword(page, name);
+    // Q 关键字字段已随新版元数据移除：改用仍下发的 Category 筛选控件
+    await page.getByPlaceholder('请输入类别').fill(category);
+    await page.getByRole('button', { name: '搜索' }).first().click();
     await expect(tableRows(page)).toHaveCount(1);
     await expect(page.getByText(name)).toBeVisible();
 
-    await searchKeyword(page, uniqueName('E2E不存在'));
+    await page.getByPlaceholder('请输入类别').fill(uniqueName('E2E不存在'));
+    await page.getByRole('button', { name: '搜索' }).first().click();
     await expect(page.getByText('暂无数据').or(page.getByText('无数据'))).toBeVisible();
 
     await resetSearch(page);
@@ -148,7 +152,9 @@ test.describe('字典参数实体完整操作', () => {
   });
 
   test('图表切换：图表与表格视图可来回切换', async ({ page }) => {
-    await page.goto('/Admin/Parameter');
+    // 新版元数据 /Admin/Parameter/charts 返回空数组，皮肤按约定隐藏图表入口（SPA-30r）；
+    // 改用仍有图表配置的 /Cube/CronJob 验证切换能力。
+    await page.goto('/Cube/CronJob');
     await page.getByRole('button', { name: '图表' }).click();
     await page.getByRole('button', { name: '表格' }).click();
     await expect(page.locator('.n-data-table')).toBeVisible();

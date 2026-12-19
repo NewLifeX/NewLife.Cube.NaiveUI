@@ -30,8 +30,7 @@ test.describe('列表 ItemType 渲染', () => {
 
     await page.goto('/Admin/AccessRule');
     await expect(page.locator('.n-data-table')).toBeVisible();
-    await page.getByPlaceholder('请输入关键字').first().fill(`${prefix}-rule`);
-    await page.getByRole('button', { name: '搜索' }).first().click();
+    // 新版元数据不再下发 Q；新建记录按编号倒序位于列表第一页
 
     const row = page.locator('.n-data-table-tbody .n-data-table-tr').filter({ hasText: `${prefix}-rule` });
     await expect(row).toHaveCount(1);
@@ -45,11 +44,10 @@ test.describe('列表 ItemType 渲染', () => {
   test('图片字段渲染缩略图与虚拟列标记', async ({ page }) => {
     await page.goto('/Admin/User');
     await expect(page.locator('.n-data-table')).toBeVisible();
-    await page.getByPlaceholder('请输入关键字').first().fill('admin');
-    await page.getByRole('button', { name: '搜索' }).first().click();
 
     await expect(page.locator('.n-data-table-th[data-col-key="AvatarImage"]')).toContainText('头像（虚拟）');
-    const row = page.locator('.n-data-table-tbody .n-data-table-tr').first();
+    // 不再有关键字筛选：直接从列表中找到 admin 行（用户总数在 20 行以内）
+    const row = page.locator('.n-data-table-tbody .n-data-table-tr').filter({ hasText: '管理员' }).first();
     await expect(row).toBeVisible();
     const image = row.locator('td[data-col-key="AvatarImage"] img.cell-image');
     await expect(image).toBeVisible();
