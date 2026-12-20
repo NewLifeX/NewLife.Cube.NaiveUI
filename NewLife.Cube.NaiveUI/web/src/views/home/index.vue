@@ -67,7 +67,18 @@
               <template #header>
                 <div class="widget-header">
                   <span>{{ widget.title }}</span>
-                  <n-button v-if="layoutEditing" text size="tiny" @click="hideWidget(widget.name)">{{ t('home.hide') }}</n-button>
+                  <n-space :size="6">
+                    <n-button
+                      v-if="widget.kind === 'monitor'"
+                      text
+                      size="tiny"
+                      :title="t('common.refresh')"
+                      @click="pollMonitor"
+                    >
+                      {{ t('common.refresh') }}
+                    </n-button>
+                    <n-button v-if="layoutEditing" text size="tiny" @click="hideWidget(widget.name)">{{ t('home.hide') }}</n-button>
+                  </n-space>
                 </div>
               </template>
               <!-- 监控曲线 -->
@@ -108,6 +119,9 @@
                     <span class="profile-value">{{ profileText(row.text) }}</span>
                   </div>
                 </div>
+                <n-button text type="primary" size="small" class="profile-link" @click="router.push('/account/profile')">
+                  {{ t('nav.profile') }}
+                </n-button>
               </template>
 
               <!-- 快捷入口 -->
@@ -454,8 +468,10 @@ function stopPolling(): void {
 
 async function reload(): Promise<void> {
   await load();
-  if (view.value?.hasChartWidget) startPolling();
-  else stopPolling();
+  if (view.value?.hasChartWidget) {
+    void pollMonitor();
+    startPolling();
+  } else stopPolling();
 }
 
 // --- 卡片布局 ---

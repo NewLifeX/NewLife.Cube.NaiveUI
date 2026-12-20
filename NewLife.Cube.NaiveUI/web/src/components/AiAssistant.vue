@@ -429,7 +429,8 @@ function clear() {
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 2000;
+  /* 高于 Naive 弹窗遮罩：表单打开时仍可让 AI 回填当前表单 */
+  z-index: 3000;
 }
 .ai-assistant.panel-open .ai-fab {
   display: none;

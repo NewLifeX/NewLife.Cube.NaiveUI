@@ -140,7 +140,7 @@ test.describe('AI 助手', () => {
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(viewport.width + 1);
   });
 
-  test('fill_form 工具结果可回填表单（列表页自动打开新增弹窗）', async ({ page }) => {
+  test('fill_form 只回填已打开的表单，不在列表页擅自打开弹窗', async ({ page }) => {
     const name = `AI填表_${Date.now()}`;
     await page.route('**/Ai/AiChat', async (route) => {
       const result = JSON.stringify({ kind: 'fill_form', values: { Name: name, Age: 22 } });
@@ -158,11 +158,20 @@ test.describe('AI 助手', () => {
     await openAiPanel(page);
     await sendMessage(page, '帮我填写当前表单');
 
+    // 没有打开的表单时，AI 填表结果不能替用户打开新增弹窗
+    await expect(page.locator('.n-modal')).toHaveCount(0);
+    await expect(page.locator('.ai-panel .ai-tool-done')).toHaveCount(1);
+
+    await page.getByRole('button', { name: '新增' }).click();
     const modal = page.locator('.n-modal').last();
     await expect(modal).toBeVisible();
+    await sendMessage(page, '帮我填写当前表单');
     await expect(modal.getByPlaceholder('请输入名称')).toHaveValue(name);
     await expect(modal.getByPlaceholder('请输入年龄')).toHaveValue('22');
     await expect(page.locator('.ai-panel .ai-tool-done')).toHaveCount(1);
+    // 填表完成后收起 AI 面板，再操作被面板遮住的弹窗底部按钮
+    await page.locator('.ai-actions .ai-header-btn').last().click();
+    await expect(page.locator('.ai-panel')).toHaveCount(0);
     await modal.locator('.n-card__footer').getByRole('button', { name: '取消' }).click();
   });
 

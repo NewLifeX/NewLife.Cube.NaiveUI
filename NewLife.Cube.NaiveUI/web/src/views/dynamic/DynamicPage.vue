@@ -253,6 +253,7 @@
       :mask-closable="false"
       :close-on-esc="false"
       :closable="false"
+      :trap-focus="false"
     >
       <n-alert v-if="formError" type="error" class="page-alert" :bordered="false">{{ formError }}</n-alert>
       <n-form :model="formData" label-placement="top">
@@ -1635,7 +1636,7 @@ async function openEdit(row: Record<string, unknown>) {
   setAiPageContext({ page: 'form', mode: 'edit', id: id ?? 0, query: currentQuery() });
 }
 
-/** AI 填表：把 fill_form 生成的字段值写入当前表单；列表页收到时自动打开新增弹窗 */
+/** AI 填表：只把 fill_form 生成的字段值写入当前已打开的新增/编辑表单 */
 function applyAiValues(values: Record<string, unknown>): boolean {
   if (configMode.value) {
     for (const [name, value] of Object.entries(values)) {
@@ -1645,11 +1646,8 @@ function applyAiValues(values: Record<string, unknown>): boolean {
     return true;
   }
 
-  // 列表页直接触发填表时，先打开新增弹窗再回填
-  if (!formVisible.value) {
-    if (!showAdd.value) return false;
-    openAdd();
-  }
+  // 列表页或只读详情没有打开的表单，不能替用户擅自新增；返回 false 让 AI 如实提示
+  if (!formVisible.value) return false;
 
   for (const [name, value] of Object.entries(values)) {
     const field = formFields.value.find(
