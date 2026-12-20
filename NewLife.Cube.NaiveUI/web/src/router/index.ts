@@ -55,6 +55,11 @@ const routes: RouteRecordRaw[] = [
         redirect: '/home',
       },
       {
+        // 聚合工作台账单的显式路由，不能被通用动态页当成单对象配置页
+        path: 'Admin/Index/Dashboard',
+        redirect: '/home',
+      },
+      {
         // 后端菜单沿用 MVC 专用页路径，映射到 SPA 的专用页实现（H-05 / H-06）
         path: 'Admin/File',
         redirect: '/admin/files',
@@ -184,12 +189,14 @@ const routes: RouteRecordRaw[] = [
       {
         // 用户详情（系统管理员查看指定用户）：`/Detail?Id=` 与 `/Detail/:id` 两种深链都支持
         path: 'Admin/User/Detail',
+        alias: ['/admin/user/detail'],
         name: 'AdminUserDetail',
         component: () => import('@/views/admin/UserDetail.vue'),
         meta: { title: 'userDetail.title' },
       },
       {
         path: 'Admin/User/Detail/:id',
+        alias: ['/admin/user/detail/:id'],
         name: 'AdminUserDetailById',
         component: () => import('@/views/admin/UserDetail.vue'),
         meta: { title: 'userDetail.title' },

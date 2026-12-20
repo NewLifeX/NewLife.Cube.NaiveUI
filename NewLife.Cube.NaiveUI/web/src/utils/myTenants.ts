@@ -338,8 +338,8 @@ export interface HeaderTenantUser {
 /**
  * 顶栏租户切换器的选项与是否有可切换目标。
  *
- * 选项 = 可切换租户（+ 系统管理员的“管理后台”）；只有存在“不同于当前租户”的目标时才显示切换器：
- * 普通用户 `tenants` 只有当前项时没有目标，隐藏；系统管理员在租户内始终能返回管理后台（0），保持显示。
+ * 多租户开启就显示当前租户；选项始终带“管理后台”（0），所有已登录用户都可返回，
+ * 与最新 Vue 皮肤及后端 SwitchTenant 权限保持一致。
  *
  * @param user /Auth/Info 的用户信息
  * @param adminLabel 管理后台选项的显示名
@@ -347,13 +347,13 @@ export interface HeaderTenantUser {
 export function buildHeaderTenantOptions(
   user: HeaderTenantUser | null | undefined,
   adminLabel: string,
-): { options: HeaderTenantOption[]; hasTarget: boolean } {
-  if (!user?.enableTenant) return { options: [], hasTarget: false };
+): { options: HeaderTenantOption[]; hasTarget: boolean; visible: boolean } {
+  if (!user?.enableTenant) return { options: [], hasTarget: false, visible: false };
   const options: HeaderTenantOption[] = (user.tenants ?? []).map((item) => ({
     id: item.id,
     label: item.name || item.code || `#${item.id}`,
   }));
-  if (user.isSystemAdmin) options.unshift({ id: 0, label: adminLabel });
+  if (!options.some((item) => item.id === 0)) options.unshift({ id: 0, label: adminLabel });
   const currentId = Number(user.tenantId ?? 0) || 0;
-  return { options, hasTarget: options.some((item) => item.id !== currentId) };
+  return { options, hasTarget: options.some((item) => item.id !== currentId), visible: true };
 }

@@ -15,25 +15,23 @@ import { NButton, NDropdown, NIcon, type DropdownOption } from 'naive-ui';
 import { LanguageOutline } from '@vicons/ionicons5';
 import { clearPageMetaCache } from '@newlifex/cube';
 import { useAppStore } from '@/stores/app';
-import { detectBrowserLanguage, normalizeLanguageCode } from '@/utils/language';
-import { I18N_LANGUAGES, currentLanguage, languageLabel, setLanguage, t } from '@/utils/i18n';
+import { detectBrowserLanguage } from '@/utils/language';
+import {
+  canSwitchLanguage,
+  currentLanguage,
+  languageLabel,
+  resolveSelectableLanguages,
+  setLanguage,
+  t,
+} from '@/utils/i18n';
 
 const appStore = useAppStore();
 
 const language = computed(() => appStore.siteConfig?.language ?? null);
-const locked = computed(() => !!language.value?.locked);
+const locked = computed(() => !canSwitchLanguage(appStore.siteConfig?.language));
 
-/** 站点语言优先，补齐内建语言以便演示即时切换与 RTL */
-const options = computed(() => {
-  const site = language.value?.options ?? [];
-  const result = [...site];
-  for (const item of I18N_LANGUAGES) {
-    if (!result.some((entry) => normalizeLanguageCode(entry.name) === normalizeLanguageCode(item.name))) {
-      result.push(item);
-    }
-  }
-  return result;
-});
+/** 站点语言白名单收窄到当前皮肤已实现的词表，没有有效白名单时使用全部内建语言 */
+const options = computed(() => resolveSelectableLanguages(appStore.siteConfig?.language));
 
 const currentLabel = computed(() => languageLabel(currentLanguage.value || language.value?.default || ''));
 

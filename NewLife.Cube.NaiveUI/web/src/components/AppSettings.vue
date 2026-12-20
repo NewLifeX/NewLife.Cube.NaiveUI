@@ -2,7 +2,7 @@
   <n-drawer v-model:show="visible" :width="320" placement="right">
     <n-drawer-content :title="t('nav.appearance')" closable>
       <n-space vertical :size="20">
-        <section>
+        <section v-if="languageSwitchable">
           <div class="setting-label">{{ t('nav.theme') }}</div>
           <n-radio-group :value="appStore.themeMode" @update:value="(value: string) => appStore.setThemeMode(value as any)">
             <n-space>
@@ -44,21 +44,26 @@ import { computed } from 'vue';
 import { NAlert, NDrawer, NDrawerContent, NRadioButton, NRadioGroup, NSelect, NSpace } from 'naive-ui';
 import { clearPageMetaCache } from '@newlifex/cube';
 import { useAppStore } from '@/stores/app';
-import { I18N_LANGUAGES, currentLanguage, isRtl, languageLabel, setLanguage, t } from '@/utils/i18n';
+import {
+  canSwitchLanguage,
+  currentLanguage,
+  isRtl,
+  languageLabel,
+  resolveSelectableLanguages,
+  setLanguage,
+  t,
+} from '@/utils/i18n';
 
 const visible = defineModel<boolean>('show', { required: true });
 const appStore = useAppStore();
 
-const languageOptions = computed(() => {
-  const site = appStore.siteConfig?.language?.options ?? [];
-  const list = [...site.map((item) => ({ label: item.nativeName || item.englishName || item.name, value: item.name }))];
-  for (const item of I18N_LANGUAGES) {
-    if (!list.some((entry) => entry.value.toLowerCase() === item.name.toLowerCase())) {
-      list.push({ label: item.nativeName, value: item.name });
-    }
-  }
-  return list;
-});
+const languageSwitchable = computed(() => canSwitchLanguage(appStore.siteConfig?.language));
+const languageOptions = computed(() =>
+  resolveSelectableLanguages(appStore.siteConfig?.language).map((item) => ({
+    label: item.nativeName || item.englishName || item.name,
+    value: item.name,
+  })),
+);
 
 function onLanguageChange(value: string) {
   setLanguage(value);

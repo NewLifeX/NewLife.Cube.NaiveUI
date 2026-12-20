@@ -245,6 +245,7 @@ import { useUserStore } from '@/stores/user';
 import { useNotifyStore } from '@/stores/notify';
 import { switchTenant, switchingTenantId, TenantSwitchBusyError } from '@/api/tenants';
 import { filterMenus, findMenuByPath, findMenuChain, flattenMenus } from '@/utils/menu';
+import { resolveMenuTarget } from '@/utils/menuTarget';
 import { resolveIconComponent, resolveMenuIcon } from '@/utils/icons';
 import { buildHeaderTenantOptions, describeTenantFailure } from '@/utils/myTenants';
 import { t } from '@/utils/i18n';
@@ -303,6 +304,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
   event.preventDefault();
   if (isNarrow.value) mobileMenu.value = true;
+  else if (appStore.collapsed) appStore.collapsed = false;
   void nextTick(() => (isNarrow.value ? mobileSearchRef.value : menuSearchRef.value)?.focus());
 }
 
@@ -515,24 +517,29 @@ watch(
 function onMenuSelect(key: string) {
   if (!key || key.startsWith('menu-')) return;
   const item = findMenuByPath(allMenus.value, key);
-  if (item?.newWindow || /^(https?:)?\/\//i.test(key)) {
-    window.open(key, '_blank', 'noopener');
+  const target = resolveMenuTarget(key, item?.newWindow);
+  if (target.kind === 'newWindow') {
+    window.open(target.url, '_blank', 'noopener,noreferrer');
     return;
   }
-  void router.push(key);
+  if (target.kind === 'external') {
+    window.location.href = target.url;
+    return;
+  }
+  if (target.kind === 'route') void router.push(target.url);
 }
 
 // ── 用户菜单 / 租户 ──
 const headerTenants = computed(() => buildHeaderTenantOptions(userStore.userInfo, t('nav.systemAdmin')));
 const tenantOptions = computed(() => headerTenants.value.options);
-// 没有可切换目标时不显示切换器（普通用户只有当前租户）；管理员在租户内仍可返回管理后台（0）
-const tenantSwitcherVisible = computed(() => headerTenants.value.hasTarget);
+// 多租户开启就显示当前租户；所有已登录用户都可返回管理后台（0）
+const tenantSwitcherVisible = computed(() => headerTenants.value.visible);
 
 const currentTenantId = computed(() => Number(userStore.userInfo?.tenantId ?? 0) || 0);
 const tenantLabel = computed(() => {
   const info = userStore.userInfo;
   if (!info?.enableTenant) return '';
-  if (!info.tenantId) return info.isSystemAdmin ? t('nav.systemAdmin') : (info.tenantName || '-');
+  if (!info.tenantId) return t('nav.systemAdmin');
   return info.tenantName || info.tenantCode || String(info.tenantId);
 });
 
@@ -594,7 +601,7 @@ async function onTenantSelect(key: string) {
   try {
     await switchTenant(tenantId);
     message.success(t('tenant.switchSuccess'));
-    window.location.reload();
+    window.location.href = '/';
   } catch (ex) {
     if (ex instanceof TenantSwitchBusyError) return;
     // 租户请求走专用静默客户端，这里是唯一的错误提示；401 交给全局登录跳转

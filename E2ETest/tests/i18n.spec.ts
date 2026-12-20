@@ -14,10 +14,11 @@ test.describe('多语言即时切换', () => {
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-    await expect(sider.getByText('System', { exact: true })).toBeVisible();
-    await sider.getByText('System', { exact: true }).click();
+    // 一级区域名由后端菜单原样下发（当前后台未翻译 Admin），展开后子菜单与字段名应切换为英文
+    await expect(sider.getByText('系统管理', { exact: true })).toBeVisible();
+    await sider.getByText('系统管理', { exact: true }).click();
     await expect(sider.getByText('User', { exact: true })).toBeVisible();
-    await expect(sider.getByText('系统管理', { exact: true })).toHaveCount(0);
+    await expect(sider.getByText('用户', { exact: true })).toHaveCount(0);
 
     await page.goto('/Admin/User');
     await expect(page.locator('.n-data-table')).toBeVisible();

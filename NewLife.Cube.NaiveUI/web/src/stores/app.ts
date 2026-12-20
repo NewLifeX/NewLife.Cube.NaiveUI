@@ -3,6 +3,7 @@ import type { SiteConfig } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { applyDarkMode, loadThemeMode, resolveDarkMode, saveThemeMode, systemPrefersDark, type ThemeMode } from '@/utils/theme';
 import { loadLayoutMode, saveLayoutMode, type LayoutMode } from '@/utils/layout';
+import { applySiteLanguage } from '@/utils/i18n';
 
 export const useAppStore = defineStore('app', {
   state: () => ({
@@ -31,10 +32,11 @@ export const useAppStore = defineStore('app', {
     },
     async fetchSiteConfig() {
       const res = await cubeApi.site.getSite();
-      if (res.data) this.siteConfig = res.data;
+      if (res.data) this.setSiteConfig(res.data);
     },
     setSiteConfig(config: SiteConfig | null) {
       this.siteConfig = config;
+      if (config?.language) applySiteLanguage(config.language);
     },
   },
 });

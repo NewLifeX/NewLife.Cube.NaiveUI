@@ -25,6 +25,20 @@ export const I18N_LANGUAGES = [
   { name: 'ar-SA', nativeName: 'العربية', englishName: 'Arabic' },
 ];
 
+/** 站点语言设置（/Cube/Site 的 language 字段） */
+export interface SiteLanguageLike {
+  /** 当前解析出的语言 */
+  current?: string;
+  /** 站点默认语言 */
+  default?: string;
+  /** 锁定语言 */
+  locked?: boolean;
+  /** 是否允许前台切换 */
+  allowSwitch?: boolean;
+  /** 可用语言白名单 */
+  options?: Array<{ name: string; nativeName?: string; englishName?: string }>;
+}
+
 type MessageTable = Record<string, string>;
 
 const zhCN: MessageTable = {
@@ -2501,12 +2515,74 @@ export function t(key: string, ...params: Array<string | number>): string {
  *
  * @param language 语言代码
  */
-export function setLanguage(language: string): void {
+export function setLanguage(language: string, persist = true): void {
   const code = normalizeLanguageCode(language) || FALLBACK_LANGUAGE;
   state.language = code;
-  saveLanguage(code);
+  if (persist) saveLanguage(code);
   applyDocumentLanguage(code);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('cube:language-changed', { detail: code }));
+}
+
+/**
+ * 站点白名单与皮肤已实现词表取交集；没有有效白名单时使用全部内建语言。
+ *
+ * @param language 站点语言设置
+ * @returns 可选择的语言
+ */
+export function resolveSelectableLanguages(language?: SiteLanguageLike | null): typeof I18N_LANGUAGES {
+  const allowed = new Set(
+    (language?.options ?? [])
+      .map((item) => normalizeLanguageCode(item?.name))
+      .filter(Boolean),
+  );
+  if (!allowed.size) return I18N_LANGUAGES;
+  const list = I18N_LANGUAGES.filter((item) => allowed.has(item.name));
+  return list.length ? list : I18N_LANGUAGES;
+}
+
+/**
+ * 解析站点希望使用的语言。
+ *
+ * 优先级：锁定语言 > 本地显式选择 > 服务端 current > default > 浏览器语言 > 首个可用语言。
+ *
+ * @param language 站点语言设置
+ * @param stored 已保存的本地偏好
+ * @returns 解析后的语言代码
+ */
+export function resolveSiteLanguage(language?: SiteLanguageLike | null, stored = loadLanguage()): string {
+  const selectable = resolveSelectableLanguages(language).map((item) => item.name);
+  const allowed = new Set(selectable);
+  const pick = (...codes: Array<string | undefined>) =>
+    codes.map((code) => normalizeLanguageCode(code)).find((code) => !!code && allowed.has(code));
+  if (language?.locked) return pick(language.current, language.default, detectBrowserLanguage()) ?? selectable[0] ?? FALLBACK_LANGUAGE;
+  const explicit = normalizeLanguageCode(stored);
+  if (allowed.has(explicit)) return explicit;
+  return pick(language?.current, language?.default, detectBrowserLanguage()) ?? selectable[0] ?? FALLBACK_LANGUAGE;
+}
+
+/** 站点是否允许切换语言（锁定、allowSwitch=false 或仅一种可选语言时隐藏入口） */
+export function canSwitchLanguage(language?: SiteLanguageLike | null): boolean {
+  return !language?.locked && language?.allowSwitch !== false && resolveSelectableLanguages(language).length > 1;
+}
+
+/**
+ * 应用站点下发的语言策略；自动语言不写入本地偏好，被白名单排除的旧偏好会纠正。
+ *
+ * @param language 站点语言设置
+ * @returns 应用后的语言代码
+ */
+export function applySiteLanguage(language?: SiteLanguageLike | null): string {
+  if (!language) return state.language;
+  const stored = loadLanguage();
+  const resolved = resolveSiteLanguage(language, stored);
+  if (state.language !== resolved) {
+    state.language = resolved;
+    applyDocumentLanguage(resolved);
+  }
+  const storedCode = normalizeLanguageCode(stored);
+  const allowed = resolveSelectableLanguages(language).some((item) => item.name === storedCode);
+  if (stored && !allowed && !language.locked) saveLanguage(resolved);
+  return resolved;
 }
 
 /** 语言显示名 */

@@ -254,25 +254,34 @@ describe('响应形态校验', () => {
 describe('顶栏租户切换器', () => {
   const tenants = (...ids: number[]) => ids.map((id) => ({ id, code: `t${id}`, name: `租户${id}` }));
 
-  it('普通用户 tenants 只有当前项或为空时没有可切换目标，不显示切换器', () => {
-    expect(buildHeaderTenantOptions({ enableTenant: true, tenantId: 1, tenants: tenants(1) }, '管理后台').hasTarget).toBe(false);
-    expect(buildHeaderTenantOptions({ enableTenant: true, tenantId: 1, tenants: [] }, '管理后台').hasTarget).toBe(false);
-    expect(buildHeaderTenantOptions({ enableTenant: true, tenantId: 1 }, '管理后台').hasTarget).toBe(false);
-    expect(buildHeaderTenantOptions(null, '管理后台')).toEqual({ options: [], hasTarget: false });
-    expect(buildHeaderTenantOptions({ enableTenant: false, tenantId: 0, tenants: tenants(1, 2) }, '管理后台').hasTarget).toBe(false);
+  it('普通用户在租户内始终显示并可返回管理后台，未开启多租户时隐藏', () => {
+    const onlyCurrent = buildHeaderTenantOptions({ enableTenant: true, tenantId: 1, tenants: tenants(1) }, '管理后台');
+    expect(onlyCurrent.visible).toBe(true);
+    expect(onlyCurrent.hasTarget).toBe(true);
+    expect(onlyCurrent.options.map((item) => item.id)).toEqual([0, 1]);
+    expect(buildHeaderTenantOptions({ enableTenant: true, tenantId: 1, tenants: [] }, '管理后台').options[0].id).toBe(0);
+    expect(buildHeaderTenantOptions(null, '管理后台')).toEqual({ options: [], hasTarget: false, visible: false });
+    expect(buildHeaderTenantOptions({ enableTenant: false, tenantId: 0, tenants: tenants(1, 2) }, '管理后台')).toEqual({
+      options: [],
+      hasTarget: false,
+      visible: false,
+    });
   });
 
   it('普通用户有其它可切换租户时显示', () => {
     const result = buildHeaderTenantOptions({ enableTenant: true, tenantId: 1, tenants: tenants(1, 2) }, '管理后台');
     expect(result.hasTarget).toBe(true);
-    expect(result.options.map((item) => item.id)).toEqual([1, 2]);
+    expect(result.options.map((item) => item.id)).toEqual([0, 1, 2]);
   });
 
-  it('管理员在租户内即使只有当前项也显示（可返回 0）；在管理后台且没有租户时隐藏', () => {
+  it('管理员在租户内可返回 0；在管理后台仍显示当前租户确认', () => {
     const inTenant = buildHeaderTenantOptions({ enableTenant: true, tenantId: 1, isSystemAdmin: true, tenants: tenants(1) }, '管理后台');
     expect(inTenant.hasTarget).toBe(true);
     expect(inTenant.options[0]).toEqual({ id: 0, label: '管理后台' });
-    expect(buildHeaderTenantOptions({ enableTenant: true, tenantId: 0, isSystemAdmin: true, tenants: [] }, '管理后台').hasTarget).toBe(false);
+    const atConsole = buildHeaderTenantOptions({ enableTenant: true, tenantId: 0, isSystemAdmin: true, tenants: [] }, '管理后台');
+    expect(atConsole.hasTarget).toBe(false);
+    expect(atConsole.visible).toBe(true);
+    expect(atConsole.options.map((item) => item.id)).toEqual([0]);
     expect(buildHeaderTenantOptions({ enableTenant: true, tenantId: 0, isSystemAdmin: true, tenants: tenants(3) }, '管理后台').hasTarget).toBe(true);
   });
 });
