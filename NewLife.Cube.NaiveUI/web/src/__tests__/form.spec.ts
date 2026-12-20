@@ -4,6 +4,7 @@ import {
   applyQueryDefaults,
   buildSubmitData,
   formatFieldErrors,
+  initializeAddForm,
   isBlank,
   isFieldRequired,
   isFieldVisible,
@@ -34,6 +35,26 @@ describe('normalizeFieldValue', () => {
   it('非数值字符串保持并去空白', () => {
     expect(normalizeFieldValue(field({}), '  abc ')).toBe('abc');
     expect(normalizeFieldValue(field({}), '')).toBe('');
+  });
+});
+
+describe('initializeAddForm', () => {
+  it('字段默认值优先，其余布尔字段初始化为 false', () => {
+    const model: Record<string, unknown> = {};
+    initializeAddForm(
+      [
+        { ...field({ name: 'Enable', typeName: 'Boolean' }) },
+        { ...field({ name: 'Online' }), defaultValue: true } as DataField,
+      ],
+      model,
+    );
+    expect(model).toEqual({ Enable: false, Online: true });
+  });
+
+  it('不覆盖已有模型值', () => {
+    const model: Record<string, unknown> = { Enable: true };
+    initializeAddForm([field({ name: 'Enable', typeName: 'Boolean' })], model);
+    expect(model.Enable).toBe(true);
   });
 });
 

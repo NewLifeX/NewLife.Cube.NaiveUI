@@ -59,6 +59,15 @@ describe('applyColumnPrefs', () => {
     expect(result[0].visible).toBe(false);
   });
 
+  it('用户保存列顺序后可重新打开元数据默认隐藏列', () => {
+    const result = applyColumnPrefs([field('ParentId', false), field('Name')], {
+      hidden: [],
+      order: ['ParentId', 'Name'],
+    });
+    expect(result.find((item) => item.name === 'ParentId')?.visible).toBe(true);
+    expect(result.find((item) => item.name === 'ParentId')?.fixed).toBeUndefined();
+  });
+
   it('buildColumnPrefs 生成当前顺序与隐藏集', () => {
     const prefs = buildColumnPrefs(applyColumnPrefs(fields, { hidden: ['Name'], order: [] }), ['name']);
     expect(prefs.order).toEqual(['Id', 'Name', 'Remark']);
@@ -70,6 +79,23 @@ describe('applyColumnPrefs', () => {
     const result = applyColumnPrefs(fields, { hidden: [], order: [], fixed: ['Id'] });
     expect(result.find((item) => item.name === 'Id')?.fixed).toBe('left');
     expect(buildColumnPrefs(result, []).fixed).toEqual(['Id']);
+  });
+
+  it('支持左右固定，保存列顺序后可取消元数据默认固定', () => {
+    const pinned = field('Id');
+    pinned.fixed = 'left';
+    const result = applyColumnPrefs([pinned, field('Name')], {
+      hidden: [],
+      order: ['Id', 'Name'],
+      fixed: [],
+      fixedRight: ['Name'],
+    });
+    expect(result.find((item) => item.name === 'Id')?.fixed).toBeUndefined();
+    expect(result.find((item) => item.name === 'Name')?.fixed).toBe('right');
+    expect(buildColumnPrefs(result, []).fixedRight).toEqual(['Name']);
+
+    const restored = applyColumnPrefs([pinned], { hidden: [], order: ['Id'] });
+    expect(restored[0].fixed).toBeUndefined();
   });
 
   it('visibleFields 过滤隐藏列', () => {

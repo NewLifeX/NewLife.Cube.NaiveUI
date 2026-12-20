@@ -220,6 +220,8 @@ const zhCN: MessageTable = {
   'list.columns': '列设置',
   'list.columnsTitle': '显示列与顺序',
   'list.fixed': '固定',
+  'list.fixedLeft': '固定左侧',
+  'list.fixedRight': '固定右侧',
   'list.restoreDefault': '恢复默认',
   'list.advanced': '高级',
   'list.backup': '备份数据',
@@ -1061,6 +1063,8 @@ const zhTW: MessageTable = {
   'list.columns': '欄位設定',
   'list.columnsTitle': '顯示欄位與順序',
   'list.fixed': '固定',
+  'list.fixedLeft': '固定左側',
+  'list.fixedRight': '固定右側',
   'list.restoreDefault': '恢復預設',
   'list.advanced': '進階',
   'list.backup': '備份資料',
@@ -1535,6 +1539,8 @@ const enUS: MessageTable = {
   'list.columns': 'Columns',
   'list.columnsTitle': 'Visible columns and order',
   'list.fixed': 'Pin',
+  'list.fixedLeft': 'Pin left',
+  'list.fixedRight': 'Pin right',
   'list.restoreDefault': 'Restore default',
   'list.advanced': 'Advanced',
   'list.backup': 'Backup',
@@ -2514,6 +2520,5 @@ export function languageLabel(language: string): string {
 export function useI18n() {
   return { language: currentLanguage, isRtl, t, setLanguage, languageLabel };
 }
-
 
 

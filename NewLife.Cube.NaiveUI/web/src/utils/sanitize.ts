@@ -13,7 +13,25 @@ const ALLOWED_TAGS = new Set([
 
 const ALLOWED_ATTRS = new Set(['href', 'title', 'target', 'rel', 'class']);
 
-const DANGEROUS_PROTOCOL = /^\s*(?:javascript|vbscript|data:text\/html|file):/i;
+const URL_ATTRIBUTE = /\s(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+const URL_CONTROL = /[\u0000-\u0020\u007f-\u009f]/g;
+
+/** 解码 URL 属性中的字符实体，避免实体或控制字符混淆危险协议 */
+function decodeUrlEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&(?:colon|tab|newline);/gi, (entity) =>
+      entity.toLowerCase() === '&colon;' ? ':' : entity.toLowerCase() === '&tab;' ? '\t' : '\n',
+    )
+    .replace(/&amp;/gi, '&');
+}
+
+/** 去掉空白与控制字符后再判断危险协议（浏览器解析 href 时会忽略它们） */
+function isDangerousUrl(value: string): boolean {
+  const compact = decodeUrlEntities(value).replace(URL_CONTROL, '').toLowerCase();
+  return compact.startsWith('data:') || /^(?:javascript|vbscript|file):/.test(compact);
+}
 
 /** 是否包含 HTML 标签 */
 export function looksLikeHtml(content?: string | null): boolean {
@@ -39,7 +57,7 @@ function sanitizeWithDom(input: string): string {
           child.removeAttribute(attr.name);
           continue;
         }
-        if (attr.name.toLowerCase() === 'href' && DANGEROUS_PROTOCOL.test(attr.value)) child.removeAttribute('href');
+        if (attr.name.toLowerCase() === 'href' && isDangerousUrl(attr.value)) child.removeAttribute('href');
       }
       if (child.tagName === 'A' && child.getAttribute('target') === '_blank') {
         child.setAttribute('rel', 'noopener noreferrer');
@@ -56,7 +74,9 @@ function sanitizeWithRegex(input: string): string {
     .replace(/<(script|style|iframe|object|embed|link|meta|form)[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<(script|style|iframe|object|embed|link|meta|form)[^>]*\/?>/gi, '')
     .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s(?:href|src)\s*=\s*(?:"|')?\s*(?:javascript|vbscript|file):[^"'\s>]*(?:"|')?/gi, '')
+    .replace(URL_ATTRIBUTE, (match, _name: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) =>
+      isDangerousUrl(doubleQuoted ?? singleQuoted ?? bare ?? '') ? '' : match,
+    )
     .replace(/<a\s+([^>]*target=["']?_blank["']?[^>]*)>/gi, (match, attrs: string) =>
       /rel=/i.test(attrs) ? match : `<a ${attrs} rel="noopener noreferrer">`,
     );

@@ -54,6 +54,25 @@ export function isFieldVisible(field: DataField, model?: Record<string, unknown>
 }
 
 /**
+ * 初始化新增表单模型：字段默认值优先，其余布尔字段固定为 false。
+ *
+ * 布尔字段若不初始化，界面显示为关闭而模型仍是 undefined，必填校验会把
+ * “看起来已填的开关”拦下来。默认值来自后端字段元数据扩展属性 defaultValue。
+ *
+ * @param fields 新增表单字段
+ * @param model 表单模型（直接写入）
+ */
+export function initializeAddForm(fields: DataField[], model: Record<string, unknown>): void {
+  for (const field of fields) {
+    const key = resolveModelKey(field, model);
+    if (key in model) continue;
+    const defaultValue = (field as DataField & { defaultValue?: unknown }).defaultValue;
+    if (defaultValue !== undefined) model[key] = defaultValue;
+    else if ((field.typeName ?? '').trim().toLowerCase() === 'boolean') model[key] = false;
+  }
+}
+
+/**
  * 按字段类型归一化提交值。
  *
  * - 数值字段（含数值枚举 / 数值映射键）转 Number；

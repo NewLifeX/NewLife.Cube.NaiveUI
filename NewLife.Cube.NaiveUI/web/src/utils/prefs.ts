@@ -14,6 +14,8 @@ export interface ColumnPrefs {
   order: string[];
   /** 固定在左侧的列（字段名）。缺省表示未设置 */
   fixed?: string[];
+  /** 固定在右侧的列（字段名）。缺省表示未设置 */
+  fixedRight?: string[];
 }
 
 const STORAGE_PREFIX = 'cube.naive.columns.';
@@ -39,6 +41,7 @@ export function loadColumnPrefs(path: string): ColumnPrefs {
       order: Array.isArray(parsed.order) ? parsed.order.map(String) : [],
     };
     if (Array.isArray(parsed.fixed)) prefs.fixed = parsed.fixed.map(String);
+    if (Array.isArray(parsed.fixedRight)) prefs.fixedRight = parsed.fixedRight.map(String);
     return prefs;
   } catch {
     return { hidden: [], order: [] };
@@ -78,11 +81,27 @@ export function applyColumnPrefs(fields: DataField[], prefs: ColumnPrefs): DataF
   if (!fields.length) return [];
   const lower = (text: string) => text.toLowerCase();
   const hidden = new Set((prefs.hidden ?? []).map(lower));
+  const fixedLeft = new Set((prefs.fixed ?? []).map(lower));
+  const fixedRight = new Set((prefs.fixedRight ?? []).map(lower));
+  // 只要用户保存过列顺序，隐藏与固定就以用户选择为准，允许重新打开元数据默认隐藏列并取消默认固定
+  const savedOrder = (prefs.order ?? []).length > 0;
 
-  let result: DataField[] = fields.map((field) => ({
-    ...field,
-    visible: field.visible === false ? false : !hidden.has(lower(field.name)),
-  }));
+  let result: DataField[] = fields.map((field) => {
+    const key = lower(field.name);
+    let fixed = field.fixed;
+    if (savedOrder) {
+      fixed = fixedLeft.has(key) ? 'left' : fixedRight.has(key) ? 'right' : undefined;
+    } else if (fixedLeft.has(key)) {
+      fixed = 'left';
+    } else if (fixedRight.has(key)) {
+      fixed = 'right';
+    }
+    return {
+      ...field,
+      visible: savedOrder ? !hidden.has(key) : field.visible !== false && !hidden.has(key),
+      fixed,
+    };
+  });
 
   if (prefs.order?.length) {
     const byName = new Map(result.map((field) => [lower(field.name), field]));
@@ -99,10 +118,6 @@ export function applyColumnPrefs(fields: DataField[], prefs: ColumnPrefs): DataF
     result = ordered;
   }
 
-  if (prefs.fixed?.length) {
-    const fixed = new Set(prefs.fixed.map(lower));
-    result = result.map((field) => (fixed.has(lower(field.name)) ? { ...field, fixed: 'left' as const } : field));
-  }
   return result;
 }
 
@@ -113,6 +128,7 @@ export function buildColumnPrefs(fields: DataField[], hiddenNames: string[]): Co
     hidden: fields.filter((field) => hidden.has(field.name.toLowerCase())).map((field) => field.name),
     order: fields.map((field) => field.name),
     fixed: fields.filter((field) => field.fixed === 'left').map((field) => field.name),
+    fixedRight: fields.filter((field) => field.fixed === 'right').map((field) => field.name),
   };
 }
 

@@ -441,6 +441,7 @@ import {
   formatFieldErrors,
   isFieldRequired,
   isFieldVisible,
+  initializeAddForm,
   normalizeFieldValue,
   validateFields,
 } from '@/utils/form';
@@ -946,6 +947,7 @@ async function loadServerColumnPrefs(scope?: OperationScope) {
       order: Array.isArray(data.order) ? data.order.map(String) : [],
     };
     if (Array.isArray(data.fixed)) prefs.fixed = data.fixed.map(String);
+    if (Array.isArray(data.fixedRight)) prefs.fixedRight = data.fixedRight.map(String);
     columnPrefs.value = prefs;
     saveColumnPrefs(typePath.value, prefs);
   } catch {
@@ -1055,7 +1057,7 @@ const columns = computed<DataTableColumns<Record<string, unknown>>>(() => {
       // 声明上限的列超过上限后省略，悬浮提示看全文；未声明的列保持原省略行为
       ellipsis: { tooltip: true },
       sorter: field.virtual !== true,
-      fixed: (field as any).fixed ?? (columnPrefs.value.fixed?.some((name) => name.toLowerCase() === field.name.toLowerCase()) ? 'left' : undefined),
+      fixed: field.fixed,
       className: [
         field.virtual ? 'cell-virtual' : '',
         !field.virtual && sameFieldName(field.name, enableToggleName.value) ? 'cell-enable' : '',
@@ -1366,7 +1368,11 @@ async function loadData() {
   dataError.value = '';
   selectedKeys.value = [];
   try {
-    logic.setPagination(pagination.current, pagination.pageSize);
+    // 树形列表必须一次取足节点，否则分页会裁掉父节点导致树不完整
+    logic.setPagination(
+      treeField.value ? 1 : pagination.current,
+      treeField.value ? Math.max(1000, pagination.pageSize) : pagination.pageSize,
+    );
     await logic.loadData(typePath.value, currentQuery());
     // 同一路由切换 tenantId 时，旧租户请求可能晚到；只允许最后一次请求更新界面
     if (seq !== loadSeq || !isScopeCurrent(scope)) return;
@@ -1578,6 +1584,7 @@ function formatDateTimeValue(value: unknown, withTime: boolean): string {
 function openAdd() {
   isEdit.value = false;
   clearForm();
+  initializeAddForm(formFields.value, formData);
   // 新增表单支持查询参数预填（SPA-63r）：入口链接带 ?tenantId= 时自动带入关联键。
   // preset 默认值在字段模型里已有值时不会被覆盖。
   applyQueryDefaults(
@@ -1655,6 +1662,7 @@ function applyAiValues(values: Record<string, unknown>): boolean {
 }
 
 async function submitForm(): Promise<boolean> {
+  if (formLoading.value) return false;
   formError.value = '';
   const errors = validateFields(formFields.value, formData);
   Object.keys(formErrors).forEach((key) => delete formErrors[key]);
@@ -2155,6 +2163,21 @@ function handleDevelop(key: string) {
     onPositiveClick: async () => {
       if (!isScopeCurrent(scope)) return false;
       try {
+        if (act === 'BackupAndExport') {
+          const res = await cubeApi.client.get(`${type}/Develop`, {
+            params: { act },
+            responseType: 'blob',
+          });
+          if (!isScopeCurrent(scope)) return false;
+          const payload = res as unknown as { data?: unknown };
+          const blob = res instanceof Blob ? res : payload?.data instanceof Blob ? payload.data : null;
+          if (!blob) throw new Error(t('list.exportFailed', act));
+          const entity = (state.entity?.name || type.split('/').filter(Boolean).pop() || 'backup').replace(/[\\/:*?"<>|]/g, '_');
+          const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+          saveBlob(blob, `${entity}_${stamp}.gz`);
+          message.success(t('common.success'));
+          return true;
+        }
         const res: any = await cubeApi.client.get(`${type}/Develop`, { params: { act } });
         if (!isScopeCurrent(scope)) return false;
         message.success(res.data?.message || t('common.success'));

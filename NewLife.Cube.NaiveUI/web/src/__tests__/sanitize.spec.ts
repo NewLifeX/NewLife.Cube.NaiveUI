@@ -10,6 +10,22 @@ describe('XSS 清理', () => {
     expect(clean).not.toContain('javascript:');
   });
 
+  it('移除实体与控制字符混淆的危险协议，保留普通外链', () => {
+    const dirty = [
+      '<a href="java&#x09;script:alert(1)">a</a>',
+      '<a href="java&#10;script:alert(2)">b</a>',
+      '<a href="java&Tab;script&colon;alert(3)">c</a>',
+      '<a href="data:text/html,alert(4)">d</a>',
+    ].join('');
+    const clean = sanitizeHtml(dirty);
+    expect(clean).not.toContain('href');
+    expect(clean).toContain('a');
+    expect(clean).toContain('d');
+    expect(sanitizeHtml('<a href="https://example.com/a?b=1">ok</a>')).toContain(
+      'href="https://example.com/a?b=1"',
+    );
+  });
+
   it('纯文本转义并保留换行', () => {
     expect(textToSafeHtml('<b>a</b>\nb')).toBe('&lt;b&gt;a&lt;/b&gt;<br />b');
   });
