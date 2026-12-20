@@ -18,12 +18,20 @@ test.describe('个人资料与安全设置', () => {
 
     const next = uniqueName('昵称');
     await nickInput.fill(next);
+    const firstSaved = page.waitForResponse(
+      (response) => response.url().includes('/Admin/User/Info') && response.request().method() === 'POST',
+    );
     await card.getByRole('button', { name: '保存' }).click();
+    expect((await firstSaved).ok()).toBeTruthy();
     await expectMessage(page, '资料已保存');
 
     // 还原昵称，避免影响其它用例
     await nickInput.fill(original);
+    const restored = page.waitForResponse(
+      (response) => response.url().includes('/Admin/User/Info') && response.request().method() === 'POST',
+    );
     await card.getByRole('button', { name: '保存' }).click();
+    expect((await restored).ok()).toBeTruthy();
     await expectMessage(page, '资料已保存');
   });
 
