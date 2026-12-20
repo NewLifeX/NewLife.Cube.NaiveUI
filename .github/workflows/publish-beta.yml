@@ -17,6 +17,7 @@ permissions:
 jobs:
   build-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # 只判断 secret 是否存在，令牌本身只出现在发布步骤
       HAS_NUGET_KEY: ${{ (secrets.NUGET_KEY || secrets.NUGET_API_KEY) != '' }}
@@ -69,6 +70,7 @@ jobs:
     - name: NuGet login (OIDC)
       id: nuget-login
       if: github.event_name != 'pull_request' && env.HAS_NUGET_KEY != 'true'
+      continue-on-error: true
       uses: NuGet/login@v1
       with:
         user: BigStone
@@ -79,7 +81,7 @@ jobs:
         dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://nuget.pkg.github.com/NewLifeX/index.json --api-key ${{ github.token }}
 
     - name: Publish to NuGet.org
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && (env.HAS_NUGET_KEY == 'true' || steps.nuget-login.outputs.NUGET_API_KEY != '')
       env:
         NUGET_API_KEY: ${{ secrets.NUGET_KEY || secrets.NUGET_API_KEY || steps.nuget-login.outputs.NUGET_API_KEY }}
       run: |
@@ -88,3 +90,7 @@ jobs:
           exit 1
         fi
         dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+    - name: NuGet.org skipped
+      if: github.event_name != 'pull_request' && env.HAS_NUGET_KEY != 'true' && steps.nuget-login.outputs.NUGET_API_KEY == ''
+      run: echo "::warning title=NuGet.org skipped::Configure NUGET_KEY (or NUGET_API_KEY) secret or a NuGet Trusted Publishing policy for this repository. GitHub Packages was still published."
