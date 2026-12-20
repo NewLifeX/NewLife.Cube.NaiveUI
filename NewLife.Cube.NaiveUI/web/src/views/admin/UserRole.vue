@@ -7,7 +7,9 @@
       </div>
       <n-space>
         <n-input v-model:value="keyword" :placeholder="t('admin.userSearch')" clearable style="width: 220px" @keydown.enter="reload" />
-        <n-button type="primary" :loading="savingAll" :disabled="!changed.size" @click="saveAll">{{ t('admin.batchSave') }}</n-button>
+        <n-button type="primary" :loading="savingAll" :disabled="!changed.size || loading || savingAll || savingIds.size > 0" @click="saveAll">
+          {{ t('admin.batchSave') }}
+        </n-button>
       </n-space>
     </div>
 
@@ -35,6 +37,15 @@ import { useRouter } from 'vue-router';
 import { NButton, NDataTable, NSelect, NSpace, NTag, useMessage, type DataTableColumns, type PaginationProps, type SelectOption } from 'naive-ui';
 import cubeApi from '@/api';
 import { t } from '@/utils/i18n';
+import {
+  buildRoleBaselines,
+  commitRoleSelection,
+  isRoleSelectionDirty,
+  normalizeRoleIds,
+  reconcileRoleDirty,
+  roleSelectionSnapshot,
+  type RoleSelection,
+} from '@/utils/userRoleDraft';
 
 interface UserRow {
   id: number;
@@ -56,6 +67,8 @@ const keyword = ref('');
 const users = ref<UserRow[]>([]);
 const roles = ref<Array<{ id: number; label: string }>>([]);
 const changed = reactive(new Map<number, UserRow>());
+const baselines = new Map<number, RoleSelection>();
+const savingIds = reactive(new Set<number>());
 const pagination = reactive({ pageIndex: 1, pageSize: 20, totalCount: 0 });
 
 const roleOptions = computed<SelectOption[]>(() => roles.value.map((role) => ({ label: role.label, value: role.id })));
@@ -78,23 +91,8 @@ function pick(row: Record<string, unknown>, names: string[]): unknown {
   return undefined;
 }
 
-function toRoleIds(value: unknown): number[] {
-  if (Array.isArray(value)) return value.map(Number).filter(Boolean);
-  const text = String(value ?? '').trim();
-  if (!text) return [];
-  return text
-    .split(',')
-    .map((item) => Number(item.trim()))
-    .filter((item) => Number.isFinite(item) && item > 0);
-}
-
 function markChanged(row: UserRow) {
-  const original = users.value.find((item) => item.id === row.id);
-  if (!original) return;
-  const sameMain = Number(original.roleId ?? 0) === Number(row.roleId ?? 0);
-  const sameGroup = [...original.roleIds].sort().join(',') === [...row.roleIds].sort().join(',');
-  if (sameMain && sameGroup) changed.delete(row.id);
-  else changed.set(row.id, row);
+  reconcileRoleDirty(changed, row, baselines);
 }
 
 const columns = computed<DataTableColumns<UserRow>>(() => [
@@ -158,7 +156,14 @@ const columns = computed<DataTableColumns<UserRow>>(() => [
         default: () => [
           h(
             NButton,
-            { text: true, size: 'tiny', type: 'primary', onClick: () => void saveRow(row) },
+            {
+              text: true,
+              size: 'tiny',
+              type: 'primary',
+              loading: savingIds.has(row.id),
+              disabled: !changed.has(row.id) || savingIds.has(row.id) || savingAll.value || loading.value,
+              onClick: () => void saveRow(row),
+            },
             { default: () => t('common.save') },
           ),
           h(
@@ -187,7 +192,6 @@ async function loadRoles() {
 async function reload() {
   loading.value = true;
   error.value = '';
-  changed.clear();
   try {
     const res = await cubeApi.page.getList<Record<string, unknown>>('/Admin/User', {
       pageIndex: pagination.pageIndex,
@@ -201,12 +205,17 @@ async function reload() {
       displayName: String(pick(row, ['displayName']) ?? pick(row, ['name']) ?? ''),
       departmentName: String(pick(row, ['departmentName', 'department']) ?? '-'),
       roleId: Number(pick(row, ['roleId']) ?? 0) || null,
-      roleIds: toRoleIds(pick(row, ['roleIds'])),
+      roleIds: normalizeRoleIds(pick(row, ['roleIds'])),
       online: !!pick(row, ['online']),
     }));
     pagination.totalCount = Number(res.page?.totalCount ?? users.value.length) || users.value.length;
+    baselines.clear();
+    for (const [id, selection] of buildRoleBaselines(users.value)) baselines.set(id, selection);
+    changed.clear();
   } catch (ex) {
     users.value = [];
+    baselines.clear();
+    changed.clear();
     error.value = ex instanceof Error ? ex.message : t('common.failed');
   } finally {
     loading.value = false;
@@ -219,32 +228,62 @@ function onPage(page: number) {
 }
 
 async function saveRow(row: UserRow) {
+  if (loading.value || savingAll.value || savingIds.has(row.id)) return;
+  const submitted = roleSelectionSnapshot(row);
+  if (!isRoleSelectionDirty(row, baselines.get(row.id))) {
+    changed.delete(row.id);
+    return;
+  }
+  savingIds.add(row.id);
   try {
     await cubeApi.page.update(
       '/Admin/User',
-      { id: row.id, roleId: row.roleId ?? 0, roleIds: row.roleIds.join(',') },
+      { id: row.id, roleId: submitted.roleId ?? 0, roleIds: submitted.roleIds.join(',') },
       row.id,
     );
-    changed.delete(row.id);
+    commitRoleSelection(baselines, changed, users.value, row.id, submitted);
     message.success(t('common.success'));
-    await reload();
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
+  } finally {
+    savingIds.delete(row.id);
   }
 }
 
 async function saveAll() {
-  if (!changed.size) return;
+  if (!changed.size || savingAll.value || loading.value) return;
   savingAll.value = true;
+  const ids = [...changed.keys()];
+  let succeeded = 0;
   try {
-    for (const row of changed.values()) {
-      await cubeApi.page.update('/Admin/User', { id: row.id, roleId: row.roleId ?? 0, roleIds: row.roleIds.join(',') }, row.id);
+    for (const id of ids) {
+      if (savingIds.has(id)) continue;
+      const row = users.value.find((item) => item.id === id);
+      if (!row) {
+        changed.delete(id);
+        continue;
+      }
+      const submitted = roleSelectionSnapshot(row);
+      if (!isRoleSelectionDirty(row, baselines.get(id))) {
+        changed.delete(id);
+        continue;
+      }
+      savingIds.add(id);
+      try {
+        await cubeApi.page.update(
+          '/Admin/User',
+          { id, roleId: submitted.roleId ?? 0, roleIds: submitted.roleIds.join(',') },
+          id,
+        );
+        commitRoleSelection(baselines, changed, users.value, id, submitted);
+        succeeded += 1;
+      } catch (ex) {
+        message.error(ex instanceof Error ? ex.message : t('common.failed'));
+      } finally {
+        savingIds.delete(id);
+      }
     }
-    changed.clear();
-    message.success(t('common.success'));
-    await reload();
-  } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+    if (succeeded > 0) message.success(t('common.success'));
   } finally {
     savingAll.value = false;
   }

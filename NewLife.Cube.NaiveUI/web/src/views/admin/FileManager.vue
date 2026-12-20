@@ -35,8 +35,8 @@
             <template #icon><n-icon><DownloadOutline /></n-icon></template>
             {{ t('common.download') }}
           </n-button>
-          <n-button size="small" :disabled="!selected.length" @click="compressSelected">{{ t('admin.compress') }}</n-button>
-          <n-button size="small" :disabled="selected.length !== 1 || !selected[0]?.name.endsWith('.zip')" @click="decompressSelected">{{ t('admin.decompress') }}</n-button>
+          <n-button size="small" :disabled="!compressibleSelected.length" @click="compressSelected">{{ t('admin.compress') }}</n-button>
+          <n-button size="small" :disabled="!decompressTarget" @click="decompressSelected">{{ t('admin.decompress') }}</n-button>
           <n-button size="small" :disabled="!selected.length" @click="copySelected">{{ t('admin.copy') }}</n-button>
           <n-button size="small" :disabled="!selected.length" @click="openMove">{{ t('admin.move') }}</n-button>
           <n-button size="small" :disabled="!clipboardCount" @click="paste">{{ t('admin.paste') }}</n-button>
@@ -134,6 +134,7 @@ import {
 import { CloudUploadOutline, DownloadOutline, FolderOutline } from '@vicons/ionicons5';
 import cubeApi from '@/api';
 import { validateEntryName } from '@/utils/fileEntry';
+import { canCompressEntry, canDecompressEntry } from '@/utils/fileArchive';
 import { t } from '@/utils/i18n';
 
 interface FileRow {
@@ -172,6 +173,11 @@ const pathParts = computed(() => currentPath.value.split('/').filter(Boolean));
 const folderCount = computed(() => rows.value.filter((row) => row.name !== '../' && row.directory).length);
 const fileCount = computed(() => rows.value.filter((row) => row.name !== '../' && !row.directory).length);
 const selected = computed(() => rows.value.filter((row) => selectedKeys.value.includes(row.fullName || row.name) && row.name !== '../'));
+const compressibleSelected = computed(() => selected.value.filter((row) => canCompressEntry(row)));
+const decompressTarget = computed(() => {
+  const row = selected.value.length === 1 ? selected.value[0] : undefined;
+  return row && canDecompressEntry(row) ? row : null;
+});
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase();
   if (!text) return rows.value;
@@ -309,11 +315,11 @@ async function action(path: string, row?: FileRow, params?: Record<string, unkno
 }
 
 async function compressSelected() {
-  for (const row of selected.value) await action('/Admin/File/Compress', row);
+  for (const row of compressibleSelected.value) await action('/Admin/File/Compress', row);
 }
 
 async function decompressSelected() {
-  const row = selected.value[0];
+  const row = decompressTarget.value;
   if (row) await action('/Admin/File/Decompress', row);
 }
 
@@ -473,20 +479,26 @@ const columns = computed<DataTableColumns<FileRow>>(() => [
     title: t('common.actions'),
     key: 'actions',
     width: 220,
-    render: (row) =>
-      h(NSpace, { size: 2 }, {
-        default: () =>
-          row.name === '../'
-            ? [h(NButton, { text: true, size: 'tiny', type: 'primary', onClick: () => openFolder(row) }, { default: () => t('admin.open') })]
-            : [
-                row.directory
-                  ? h(NButton, { text: true, size: 'tiny', type: 'primary', onClick: () => openFolder(row) }, { default: () => t('admin.open') })
-                  : h(NButton, { text: true, size: 'tiny', type: 'primary', onClick: () => void download(row) }, { default: () => t('common.download') }),
-                h(NButton, { text: true, size: 'tiny', onClick: () => openRename(row) }, { default: () => t('admin.rename') }),
-                h(NButton, { text: true, size: 'tiny', onClick: () => void action('/Admin/File/Compress', row) }, { default: () => t('admin.compress') }),
-                h(NButton, { text: true, size: 'tiny', type: 'error', onClick: () => confirmDelete(row) }, { default: () => t('common.delete') }),
-              ],
-      }),
+    render: (row) => {
+      if (row.name === '../') {
+        const open = h(NButton, { text: true, size: 'tiny', type: 'primary', onClick: () => openFolder(row) }, { default: () => t('admin.open') });
+        return h(NSpace, { size: 2 }, { default: () => [open] });
+      }
+      const actions = [
+        row.directory
+          ? h(NButton, { text: true, size: 'tiny', type: 'primary', onClick: () => openFolder(row) }, { default: () => t('admin.open') })
+          : h(NButton, { text: true, size: 'tiny', type: 'primary', onClick: () => void download(row) }, { default: () => t('common.download') }),
+        h(NButton, { text: true, size: 'tiny', onClick: () => openRename(row) }, { default: () => t('admin.rename') }),
+        ...(canCompressEntry(row)
+          ? [h(NButton, { text: true, size: 'tiny', onClick: () => void action('/Admin/File/Compress', row) }, { default: () => t('admin.compress') })]
+          : []),
+        ...(canDecompressEntry(row)
+          ? [h(NButton, { text: true, size: 'tiny', onClick: () => void action('/Admin/File/Decompress', row) }, { default: () => t('admin.decompress') })]
+          : []),
+        h(NButton, { text: true, size: 'tiny', type: 'error', onClick: () => confirmDelete(row) }, { default: () => t('common.delete') }),
+      ];
+      return h(NSpace, { size: 2 }, { default: () => actions });
+    },
   },
 ]);
 

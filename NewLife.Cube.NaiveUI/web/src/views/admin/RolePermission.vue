@@ -10,17 +10,17 @@
       </div>
       <n-space>
         <n-select
-          v-model:value="roleId"
+          :value="roleId"
           :options="roleOptions"
           :placeholder="t('admin.selectRole')"
           :loading="loadingRoles"
           style="width: 200px"
           filterable
-          @update:value="loadTree"
+          @update:value="selectRole"
         />
         <n-button @click="expandAll">{{ t('admin.expandAll') }}</n-button>
         <n-button @click="collapseAll">{{ t('admin.collapseAll') }}</n-button>
-        <n-button type="primary" :loading="saving" :disabled="!roleId" @click="savePermission">
+        <n-button type="primary" :loading="saving" :disabled="!canSave" @click="savePermission">
           {{ t('admin.savePermission') }}
         </n-button>
       </n-space>
@@ -72,16 +72,23 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { NButton, NCheckbox, NDataTable, NIcon, NSpace, NTag, useMessage, type DataTableColumns } from 'naive-ui';
+import { NButton, NCheckbox, NDataTable, NIcon, NSpace, NTag, useDialog, useMessage, type DataTableColumns } from 'naive-ui';
 import { ChevronForwardOutline, ChevronDownOutline } from '@vicons/ionicons5';
 import cubeApi from '@/api';
 import { t } from '@/utils/i18n';
 import {
   applyPermissionBulk,
   flattenPermissionTree,
+  toPermissionString,
   type PermissionBulkKind,
   type PermissionNode,
 } from '@/utils/permissionTree';
+import {
+  RoleTreeLoadGuard,
+  canSaveRolePermission,
+  decideRoleSwitch,
+  isRolePermissionDirty,
+} from '@/utils/rolePermissionWorkspace';
 
 /**
  * 批量操作使用的整棵树快照。
@@ -135,6 +142,7 @@ interface PermRow {
 
 const route = useRoute();
 const message = useMessage();
+const dialog = useDialog();
 
 const roles = ref<Array<{ id: number; name: string; displayName?: string }>>([]);
 const roleId = ref<number | null>(null);
@@ -143,6 +151,8 @@ const loadingTree = ref(false);
 const saving = ref(false);
 const error = ref('');
 const tree = ref<PermNode[]>([]);
+const savedPermission = ref('');
+const loadGuard = new RoleTreeLoadGuard();
 const collapsed = ref<Set<number>>(new Set());
 /** 受限模式（租户管理员）：只能改动自己拥有的权限位 */
 const restricted = ref(false);
@@ -250,6 +260,9 @@ const permissionString = computed(() => {
   walk(tree.value);
   return parts.join(',');
 });
+
+const dirty = computed(() => isRolePermissionDirty(permissionString.value, savedPermission.value));
+const canSave = computed(() => canSaveRolePermission(roleId.value, dirty.value, saving.value));
 
 function hasBit(node: PermNode, bit: number): boolean {
   return ((node.granted ?? 0) & bit) === bit;
@@ -428,27 +441,70 @@ function normalizeTree(nodes: unknown): PermNode[] {
   });
 }
 
-async function loadTree() {
-  if (!roleId.value) return;
-  loadingTree.value = true;
+/** 清空当前权限树、草稿基线与受限模式缓存 */
+function resetTreeState() {
+  tree.value = [];
+  restricted.value = false;
+  ownedById.clear();
+  collapsed.value = new Set();
+  savedPermission.value = '';
   error.value = '';
+}
+
+async function loadTree(targetRoleId: number | null = roleId.value) {
+  if (!targetRoleId) {
+    loadGuard.begin(null);
+    resetTreeState();
+    loadingTree.value = false;
+    return;
+  }
+  const version = loadGuard.begin(targetRoleId);
+  resetTreeState();
+  loadingTree.value = true;
   try {
-    const res = await cubeApi.client.get('/Admin/Role/PermissionTree', { params: { roleId: roleId.value } });
+    const res = await cubeApi.client.get('/Admin/Role/PermissionTree', { params: { roleId: targetRoleId } });
+    if (!loadGuard.isCurrent(version, roleId.value)) return;
     const payload = (res as { data?: Record<string, unknown> }).data ?? {};
     const data = (payload.data ?? payload) as Record<string, unknown>;
-    tree.value = normalizeTree(data.tree);
+    const nextTree = normalizeTree(data.tree);
+    tree.value = nextTree;
+    savedPermission.value = toPermissionString(nextTree);
     // 受限标记：租户管理员只能改动自己拥有的权限位
     restricted.value = data.restricted === true || data.Restricted === true;
     // 受限模式下后端只下发自己拥有的 flags，把它们聚合成自有位（不是 granted）
     ownedById.clear();
-    for (const node of flattenNodes(tree.value)) ownedById.set(node.id, ownedMaskOf(node));
+    for (const node of flattenNodes(nextTree)) ownedById.set(node.id, ownedMaskOf(node));
     collapsed.value = new Set();
   } catch (ex) {
-    tree.value = [];
+    if (!loadGuard.isCurrent(version, roleId.value)) return;
+    resetTreeState();
     error.value = ex instanceof Error ? ex.message : t('common.failed');
   } finally {
-    loadingTree.value = false;
+    if (loadGuard.isCurrent(version, roleId.value)) loadingTree.value = false;
   }
+}
+
+function applyRoleSelection(nextRoleId: number | null) {
+  if (nextRoleId === roleId.value) return;
+  roleId.value = nextRoleId;
+  void loadTree(nextRoleId);
+}
+
+/** 选择角色：有未保存权限改动时先确认，取消或关闭确认框都保持原角色与草稿 */
+function selectRole(nextRoleId: number | null) {
+  const decision = decideRoleSwitch(roleId.value, nextRoleId, dirty.value);
+  if (decision === 'keep') return;
+  if (decision === 'confirm') {
+    dialog.warning({
+      title: t('list.unsavedTitle'),
+      content: t('list.unsavedMessage'),
+      positiveText: t('common.confirm'),
+      negativeText: t('common.cancel'),
+      onPositiveClick: () => applyRoleSelection(nextRoleId),
+    });
+    return;
+  }
+  applyRoleSelection(nextRoleId);
 }
 
 function expandAll() {
@@ -468,14 +524,20 @@ function collapseAll() {
 }
 
 async function savePermission() {
-  if (!roleId.value) return;
+  const targetRoleId = roleId.value;
+  const payload = permissionString.value;
+  if (!canSaveRolePermission(targetRoleId, dirty.value, saving.value) || targetRoleId === null) return;
+  const version = loadGuard.currentVersion;
   saving.value = true;
   error.value = '';
   try {
-    await cubeApi.client.post('/Admin/Role/SavePermission', { RoleId: roleId.value, Permission: permissionString.value });
+    await cubeApi.client.post('/Admin/Role/SavePermission', { RoleId: targetRoleId, Permission: payload });
+    // 保存期间若又编辑了树，当前权限串仍不同于刚提交的基线，会继续保持 dirty。
+    // 保存期间若已切换角色并开始新加载，旧请求不能改写新角色的基线。
+    if (loadGuard.isCurrent(version, roleId.value)) savedPermission.value = payload;
     message.success(t('common.success'));
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : t('common.failed');
+    if (loadGuard.isCurrent(version, roleId.value)) error.value = ex instanceof Error ? ex.message : t('common.failed');
   } finally {
     saving.value = false;
   }

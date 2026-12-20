@@ -37,7 +37,22 @@
         <n-button size="small" :loading="acting" @click="runAction('/Admin/Db/compact')">{{ t('admin.compact') }}</n-button>
         <n-button size="small" :loading="acting" @click="runAction('/Admin/Db/Backup')">{{ t('admin.backupNow') }}</n-button>
         <n-button size="small" :loading="acting" @click="runAction('/Admin/Db/BackupAndCompress')">{{ t('admin.backupExport') }}</n-button>
-        <n-button size="small" @click="downloadBackup">{{ t('admin.downloadBackup') }}</n-button>
+        <n-button
+          size="small"
+          :loading="downloadingBackup"
+          :disabled="downloadingBackup || downloadingSchema || acting"
+          @click="backupAndDownload"
+        >
+          {{ t('admin.downloadBackup') }}
+        </n-button>
+        <n-button
+          size="small"
+          :loading="downloadingSchema"
+          :disabled="downloadingSchema || downloadingBackup || acting"
+          @click="downloadSchema"
+        >
+          {{ t('common.download') }} XML
+        </n-button>
       </div>
 
       <n-tabs v-model:value="tab" type="line" @update:value="loadTab">
@@ -61,6 +76,7 @@ import { computed, h, onMounted, ref } from 'vue';
 import { NButton, NCard, NDataTable, NEmpty, NGi, NGrid, NIcon, NSpace, NTabPane, NTabs, NTag, useMessage, type DataTableColumns } from 'naive-ui';
 import { ServerOutline } from '@vicons/ionicons5';
 import cubeApi from '@/api';
+import { dbBackupFileName, dbSchemaFileName, getDownloadErrorMessage, resolveDownloadBlob } from '@/utils/dbDownload';
 import { t } from '@/utils/i18n';
 
 interface DbInfo {
@@ -111,6 +127,8 @@ const entities = ref<SchemaRow[]>([]);
 const diffs = ref<DiffRow[]>([]);
 const loadingTab = ref(false);
 const acting = ref(false);
+const downloadingBackup = ref(false);
+const downloadingSchema = ref(false);
 const error = ref('');
 
 const current = computed(() => databases.value.find((item) => item.name === connName.value) ?? null);
@@ -272,22 +290,50 @@ async function runAction(path: string) {
   }
 }
 
-async function downloadBackup() {
+function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.style.display = 'none';
+  document.body.appendChild(link);
   try {
-    const res = await cubeApi.client.get('/Admin/Db/Download', { params: { name: connName.value }, responseType: 'blob' });
-    const payload = res as unknown as { data?: unknown };
-    const blob = res instanceof Blob ? res : payload?.data instanceof Blob ? payload.data : null;
-    if (!blob) throw new Error(t('common.failed'));
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${connName.value}_backup.zip`;
-    document.body.appendChild(link);
     link.click();
+  } finally {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+}
+
+async function backupAndDownload() {
+  if (!connName.value || downloadingBackup.value || downloadingSchema.value) return;
+  const name = connName.value;
+  downloadingBackup.value = true;
+  try {
+    const res = await cubeApi.client.get('/Admin/Db/BackupAndDownload', { params: { name }, responseType: 'blob' });
+    const blob = await resolveDownloadBlob(res, t('common.invalidResponse'));
+    saveBlob(blob, dbBackupFileName(name));
+    message.success(t('common.success'));
   } catch (ex) {
-    message.error(ex instanceof Error ? ex.message : t('common.failed'));
+    message.error(await getDownloadErrorMessage(ex, t('common.failed')));
+  } finally {
+    downloadingBackup.value = false;
+  }
+}
+
+async function downloadSchema() {
+  if (!connName.value || downloadingSchema.value || downloadingBackup.value) return;
+  const name = connName.value;
+  downloadingSchema.value = true;
+  try {
+    const res = await cubeApi.client.get('/Admin/Db/Download', { params: { name }, responseType: 'blob' });
+    const blob = await resolveDownloadBlob(res, t('common.invalidResponse'));
+    saveBlob(blob, dbSchemaFileName(name));
+    message.success(t('common.success'));
+  } catch (ex) {
+    message.error(await getDownloadErrorMessage(ex, t('common.failed')));
+  } finally {
+    downloadingSchema.value = false;
   }
 }
 
