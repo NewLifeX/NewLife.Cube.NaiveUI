@@ -213,6 +213,11 @@ const EP_MAP: Record<string, string> = {
  * 只按 icon 名映射会让兄弟菜单撞图标，因此先按路径语义定图标，识别不了再回退 icon 名。
  */
 const PATH_MAP: Array<[string, string]> = [
+  ['/test/testfield', 'icon-construct'],
+  ['/school/abc', 'icon-terminal'],
+  ['/school/class', 'icon-book'],
+  ['/school/student', 'icon-school'],
+  ['/school/testconfig', 'icon-settings'],
   ['/admin/user', 'icon-user'],
   ['/admin/department', 'icon-business'],
   ['/admin/role', 'icon-shield'],
@@ -289,14 +294,14 @@ export function resolveIconComponent(name?: string | null): Component | undefine
  *
  * @param path 菜单地址（如 /Admin/User）
  * @param icon 后端下发的 icon 名（如 User）
- * @returns 图标组件；都识别不了返回 undefined
+ * @returns 图标组件；后端未配置图标且路径未命中时回退通用文档图标
  */
-export function resolveMenuIcon(path?: string | null, icon?: string | null): Component | undefined {
+export function resolveMenuIcon(path?: string | null, icon?: string | null): Component {
   const url = (path ?? '').toLowerCase();
   for (const [prefix, name] of PATH_MAP) {
     if (url.startsWith(prefix)) return ICON_MAP[name];
   }
-  return resolveIconComponent(icon);
+  return resolveIconComponent(icon) ?? ICON_MAP['icon-document'];
 }
 
 /** 候选图标列表（用于图标选择器） */

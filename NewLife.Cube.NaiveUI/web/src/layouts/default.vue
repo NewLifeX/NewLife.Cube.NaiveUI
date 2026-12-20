@@ -181,7 +181,7 @@
       </n-layout-header>
 
       <n-layout-content class="layout-content">
-        <div v-if="tabs.length > 1" class="tab-strip">
+        <div v-if="tabs.length > 0" class="tab-strip">
           <n-tabs
             type="card"
             size="small"
@@ -189,7 +189,17 @@
             @update:value="activateTabById"
             @close="closeTabAndNavigate"
           >
-            <n-tab v-for="tab in tabs" :key="tab.id" :name="tab.id" :tab="tab.title" :closable="tab.closable" />
+            <n-tab
+              v-for="tab in tabs"
+              :key="tab.id"
+              :name="tab.id"
+              :tab="tab.title"
+              :closable="tab.closable"
+              tabindex="0"
+              aria-haspopup="menu"
+              @contextmenu="openTabContextMenu($event, tab)"
+              @keydown="onTabKeydown($event, tab)"
+            />
           </n-tabs>
           <n-dropdown trigger="click" :options="tabMenuOptions" @select="onTabMenuSelect">
             <n-button quaternary size="small" :title="t('common.more')" :aria-label="t('common.more')">
@@ -199,7 +209,8 @@
             </n-button>
           </n-dropdown>
         </div>
-        <router-view />
+        <TabContextMenu ref="tabContextMenu" :tabs="tabs" @select="onTabContextAction" />
+        <router-view :key="refreshVersion" />
       </n-layout-content>
     </n-layout>
 
@@ -223,20 +234,12 @@ import {
   SettingsOutline,
   SunnyOutline,
 } from '@vicons/ionicons5';
-import {
-  closeAllTabs,
-  closeOtherTabs,
-  closeTab,
-  createTab,
-  openTab,
-  shouldAutoCollapseSidebar,
-  type MenuItem,
-  type TabItem,
-} from '@newlifex/cube';
+import { createTab, openTab, shouldAutoCollapseSidebar, type MenuItem, type TabItem } from '@newlifex/cube';
 import LanguageSwitch from '@/components/LanguageSwitch.vue';
 import NotificationBell from '@/components/NotificationBell.vue';
 import AppSettings from '@/components/AppSettings.vue';
 import AiAssistant from '@/components/AiAssistant.vue';
+import TabContextMenu from '@/components/TabContextMenu.vue';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { useNotifyStore } from '@/stores/notify';
@@ -245,6 +248,7 @@ import { filterMenus, findMenuByPath, findMenuChain, flattenMenus } from '@/util
 import { resolveIconComponent, resolveMenuIcon } from '@/utils/icons';
 import { buildHeaderTenantOptions, describeTenantFailure } from '@/utils/myTenants';
 import { t } from '@/utils/i18n';
+import { planTabAction, type TabActionPlan, type TabMenuAction } from '@/utils/tabMenu';
 
 const route = useRoute();
 const router = useRouter();
@@ -339,6 +343,8 @@ const keywordGroups = computed(() => {
 // ── 多标签页 ──
 const tabs = ref<TabItem[]>([]);
 const activeTabId = ref('');
+const refreshVersion = ref(0);
+const tabContextMenu = ref<InstanceType<typeof TabContextMenu> | null>(null);
 const TABS_KEY = 'cube.naive.tabs';
 
 function loadTabs() {
@@ -401,40 +407,60 @@ function activateTabById(id: string) {
   void router.push(tab.fullPath);
 }
 
-function closeTabAndNavigate(id: string) {
-  const result = closeTab(tabs.value, id, activeTabId.value);
-  tabs.value = result.tabs;
+async function applyTabPlan(plan: TabActionPlan) {
+  tabs.value = plan.tabs;
+  activeTabId.value = plan.activeTabId;
   saveTabs();
-  if (result.nextActiveId) {
-    activeTabId.value = result.nextActiveId;
-    const next = tabs.value.find((item) => item.id === result.nextActiveId);
-    if (next) void router.push(next.fullPath);
+  if (plan.navigateTo && plan.navigateTo !== route.fullPath) {
+    try {
+      await router.push(plan.navigateTo);
+    } catch {
+      // 导航被取消时保留菜单动作已产生的标签状态
+    }
+  }
+  if (plan.refresh) refreshVersion.value += 1;
+}
+
+async function runTabAction(action: TabMenuAction, targetId: string) {
+  const plan = planTabAction(tabs.value, activeTabId.value, targetId, action);
+  if (plan) await applyTabPlan(plan);
+}
+
+async function closeTabAndNavigate(id: string) {
+  await runTabAction('close', id);
+}
+
+function openTabContextMenu(event: MouseEvent | KeyboardEvent, tab: TabItem) {
+  tabContextMenu.value?.open(event, tab);
+}
+
+function onTabKeydown(event: KeyboardEvent, tab: TabItem) {
+  if (event.target !== event.currentTarget) return;
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault();
+    tabContextMenu.value?.open(event, tab);
+    return;
+  }
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    activateTabById(tab.id);
   }
 }
 
+async function onTabContextAction(action: TabMenuAction, targetId: string) {
+  await runTabAction(action, targetId);
+}
+
 const tabMenuOptions = computed<DropdownOption[]>(() => [
-  { label: t('nav.refreshPage'), key: 'refresh' },
-  { label: t('nav.closeOthers'), key: 'others' },
-  { label: t('nav.closeAll'), key: 'all' },
+  { label: t('tabs.refreshCurrent'), key: 'refresh' },
+  { label: t('tabs.closeOthers'), key: 'closeOthers' },
+  { label: t('tabs.closeAll'), key: 'closeAll' },
 ]);
 
 function onTabMenuSelect(key: string) {
-  if (key === 'refresh') {
-    refreshPage();
-    return;
+  if (key === 'refresh' || key === 'closeOthers' || key === 'closeAll') {
+    void runTabAction(key, activeTabId.value);
   }
-  if (key === 'others') {
-    tabs.value = closeOtherTabs(tabs.value, activeTabId.value);
-    saveTabs();
-    return;
-  }
-  tabs.value = closeAllTabs(tabs.value);
-  const home = tabs.value[0];
-  if (home) {
-    activeTabId.value = home.id;
-    void router.push(home.fullPath);
-  }
-  saveTabs();
 }
 
 // ── 菜单与面包屑 ──
@@ -589,7 +615,7 @@ async function handleLogout() {
 }
 
 function refreshPage() {
-  window.location.reload();
+  refreshVersion.value += 1;
 }
 
 // ── 响应式 ──
@@ -645,6 +671,7 @@ async function init() {
     await userStore.fetchUserInfo();
     await userStore.fetchMenus();
     syncOpenKeys();
+    relocalizeTabs();
     void notifyStore.init();
   } catch {
     await router.push('/login');
@@ -835,9 +862,6 @@ void flattenMenus;
   }
 }
 </style>
-
-
-
 
 
 

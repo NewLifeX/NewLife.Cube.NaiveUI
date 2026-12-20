@@ -149,6 +149,10 @@ const zhCN: MessageTable = {
   'nav.refreshPage': '刷新当前页',
   'nav.closeOthers': '关闭其它',
   'nav.closeAll': '关闭全部',
+  'tabs.refreshCurrent': '刷新当前',
+  'tabs.close': '关闭',
+  'tabs.closeOthers': '关闭其他',
+  'tabs.closeAll': '关闭全部',
   'nav.collapse': '折叠或展开侧栏',
   'nav.searchEmpty': '没有匹配的菜单',
   'nav.languageChanged': '语言已切换',
@@ -981,6 +985,10 @@ const zhTW: MessageTable = {
   'nav.refreshPage': '重新整理目前頁面',
   'nav.closeOthers': '關閉其它',
   'nav.closeAll': '關閉全部',
+  'tabs.refreshCurrent': '重新整理目前',
+  'tabs.close': '關閉',
+  'tabs.closeOthers': '關閉其他',
+  'tabs.closeAll': '關閉全部',
   'nav.collapse': '摺疊或展開側欄',
   'nav.searchEmpty': '沒有符合的選單',
   'nav.languageChanged': '語言已切換',
@@ -1456,6 +1464,10 @@ const enUS: MessageTable = {
   'nav.refreshPage': 'Refresh page',
   'nav.closeOthers': 'Close others',
   'nav.closeAll': 'Close all',
+  'tabs.refreshCurrent': 'Refresh current',
+  'tabs.close': 'Close',
+  'tabs.closeOthers': 'Close others',
+  'tabs.closeAll': 'Close all',
   'nav.collapse': 'Collapse or expand sidebar',
   'nav.searchEmpty': 'No matching menu',
   'nav.languageChanged': 'Language changed',
@@ -2238,6 +2250,10 @@ const arSA: MessageTable = {
   'nav.auto': 'النظام',
   'nav.appearance': 'المظهر واللغة',
   'nav.menuSearch': 'بحث القائمة',
+  'tabs.refreshCurrent': 'تحديث الحالي',
+  'tabs.close': 'إغلاق',
+  'tabs.closeOthers': 'إغلاق الأخرى',
+  'tabs.closeAll': 'إغلاق الكل',
   'search.enter': 'أدخل {0}',
   'search.select': 'اختر {0}',
   'search.userHint': 'ابحث باسم المستخدم أو اللقب أو رقم الجوال',
@@ -2498,7 +2514,6 @@ export function languageLabel(language: string): string {
 export function useI18n() {
   return { language: currentLanguage, isRtl, t, setLanguage, languageLabel };
 }
-
 
 
 

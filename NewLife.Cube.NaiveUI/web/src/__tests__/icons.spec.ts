@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { iconOptions, resolveIconComponent } from '@/utils/icons';
+import { iconOptions, resolveIconComponent, resolveMenuIcon } from '@/utils/icons';
 
 describe('图标映射', () => {
   it('icon-* 名称解析为组件', () => {
@@ -22,5 +22,12 @@ describe('图标映射', () => {
     const options = iconOptions();
     expect(options.length).toBeGreaterThan(0);
     for (const name of options) expect(resolveIconComponent(name), name).toBeTruthy();
+  });
+
+  it('菜单路径优先映射，缺图标时回退通用图标', () => {
+    expect(resolveMenuIcon('/School/Student')).toBe(resolveIconComponent('icon-school'));
+    expect(resolveMenuIcon('/Test/TestField')).toBe(resolveIconComponent('icon-construct'));
+    expect(resolveMenuIcon('/Unknown/Page')).toBe(resolveIconComponent('icon-document'));
+    expect(resolveMenuIcon(undefined, 'fa-users')).toBe(resolveIconComponent('icon-user-group'));
   });
 });

@@ -1,5 +1,22 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { collectPageErrors } from './helpers';
+
+/** 当前可见的页签右键菜单项（Naive 下拉菜单） */
+function tabMenuItem(page: Page, label: string) {
+  return page.locator('.n-dropdown-option:visible').filter({ hasText: new RegExp(`^${label}$`) });
+}
+
+/** 打开三个标签：首页、用户、部门，最后停留在部门页 */
+async function openThreeTabs(page: Page) {
+  await page.goto('/home');
+  const sider = page.locator('.n-layout-sider');
+  await sider.getByText('系统管理', { exact: true }).click();
+  await sider.getByText('用户', { exact: true }).click();
+  await page.waitForURL('**/Admin/User');
+  await sider.getByText('部门', { exact: true }).click();
+  await page.waitForURL('**/Admin/Department');
+  await expect(page.locator('.tab-strip .n-tabs-tab')).toHaveCount(3);
+}
 
 test.describe('导航与布局交互', () => {
   test('侧边栏菜单渲染图标且不同菜单图标不重复', async ({ page }) => {
@@ -13,7 +30,14 @@ test.describe('导航与布局交互', () => {
       await headers.nth(i).click().catch(() => undefined);
       await page.waitForTimeout(120);
     }
-    await page.waitForTimeout(500);
+    // 新版菜单按分组异步渲染子项，等待全部菜单图标就绪后再取样，避免动画时序造成假失败
+    await expect
+      .poll(async () =>
+        sider.locator('.n-menu-item-content').evaluateAll((els) =>
+          els.filter((el) => (el.textContent || '').trim() && !el.querySelector('svg')).length,
+        ),
+      )
+      .toBe(0);
 
     const items = await sider.locator('.n-menu-item-content').evaluateAll((els) =>
       els.map((el) => ({
@@ -70,6 +94,109 @@ test.describe('导航与布局交互', () => {
     await page.getByText('关闭全部', { exact: true }).click();
     await page.waitForURL('**/home');
     await expect(page.getByText('用户总数')).toBeVisible();
+  });
+
+  test('页签右键菜单作用于目标标签并保护固定首页', async ({ page }) => {
+    await openThreeTabs(page);
+    const tabs = page.locator('.tab-strip .n-tabs-tab');
+
+    // 固定首页：关闭当前禁用，关闭其他/关闭全部/刷新当前可用
+    await tabs.filter({ hasText: '首页' }).click({ button: 'right' });
+    await expect(tabMenuItem(page, '刷新当前')).toBeVisible();
+    await expect(tabMenuItem(page, '关闭')).toBeVisible();
+    await expect(tabMenuItem(page, '关闭其他')).toBeVisible();
+    await expect(tabMenuItem(page, '关闭全部')).toBeVisible();
+    await expect(tabMenuItem(page, '关闭').locator('.n-dropdown-option-body--disabled')).toHaveCount(1);
+    await expect(tabMenuItem(page, '刷新当前').locator('.n-dropdown-option-body--disabled')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.n-dropdown-option:visible')).toHaveCount(0);
+
+    // 关闭非激活的目标标签不改变当前页
+    await tabs.filter({ hasText: '用户' }).click({ button: 'right' });
+    await tabMenuItem(page, '关闭').click();
+    await expect(page).toHaveURL(/\/Admin\/Department$/);
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.filter({ hasText: '用户' })).toHaveCount(0);
+
+    // 重新打开用户后，对非激活的部门执行关闭其他：保留首页与部门并切到部门
+    await page.locator('.n-layout-sider').getByText('用户', { exact: true }).click();
+    await page.waitForURL('**/Admin/User');
+    await expect(tabs).toHaveCount(3);
+    await tabs.filter({ hasText: '部门' }).click({ button: 'right' });
+    await tabMenuItem(page, '关闭其他').click();
+    await expect(page).toHaveURL(/\/Admin\/Department$/);
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.filter({ hasText: '部门' })).toHaveCount(1);
+
+    // 刷新当前只重建路由视图（DOM 标记消失），不整页刷新（window 标记保留）
+    await page.evaluate(() => {
+      (window as unknown as Record<string, string>).__tabRefreshMarker = 'kept';
+      const table = document.querySelector('.n-data-table');
+      if (table) (table as unknown as Record<string, string>).__viewMarker = 'old';
+    });
+    await tabs.filter({ hasText: '部门' }).click({ button: 'right' });
+    await tabMenuItem(page, '刷新当前').click();
+    await expect(page.locator('.n-data-table')).toBeVisible();
+    await expect(page.locator('.n-dropdown-option:visible')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as Record<string, string>).__tabRefreshMarker)).toBe('kept');
+    expect(
+      await page.locator('.n-data-table').evaluate((el) => (el as unknown as Record<string, string>).__viewMarker ?? null),
+    ).toBeNull();
+
+    // 关闭全部只留下固定首页并回到首页，此后关闭类菜单全部禁用
+    await tabs.filter({ hasText: '首页' }).click({ button: 'right' });
+    await tabMenuItem(page, '关闭全部').click();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(tabs).toHaveCount(1);
+    await tabs.first().click({ button: 'right' });
+    await expect(tabMenuItem(page, '刷新当前').locator('.n-dropdown-option-body--disabled')).toHaveCount(0);
+    await expect(tabMenuItem(page, '关闭').locator('.n-dropdown-option-body--disabled')).toHaveCount(1);
+    await expect(tabMenuItem(page, '关闭其他').locator('.n-dropdown-option-body--disabled')).toHaveCount(1);
+    await expect(tabMenuItem(page, '关闭全部').locator('.n-dropdown-option-body--disabled')).toHaveCount(1);
+  });
+
+  test('页签支持键盘切换并用 Shift+F10 打开右键菜单', async ({ page }) => {
+    await openThreeTabs(page);
+    const tabs = page.locator('.tab-strip .n-tabs-tab');
+    const userTab = tabs.filter({ hasText: '用户' });
+    await userTab.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/Admin\/User$/);
+
+    await userTab.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(tabMenuItem(page, '刷新当前')).toBeVisible();
+    await expect(tabMenuItem(page, '关闭')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.n-dropdown-option:visible')).toHaveCount(0);
+
+    await tabs.filter({ hasText: '首页' }).focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(tabMenuItem(page, '关闭').locator('.n-dropdown-option-body--disabled')).toHaveCount(1);
+  });
+
+  test('恢复的未激活页签标题按当前菜单校正', async ({ page }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'cube.naive.tabs',
+        JSON.stringify([
+          { id: '/home', path: '/home', fullPath: '/home', title: '首页', closable: false },
+          {
+            id: '/Admin/Department',
+            path: '/Admin/Department',
+            fullPath: '/Admin/Department',
+            title: '旧会话标题',
+            closable: true,
+          },
+        ]),
+      );
+    });
+    await page.goto('/home');
+    await expect(page.locator('.n-layout-sider').getByText('系统管理', { exact: true })).toBeVisible();
+    const tabs = page.locator('.tab-strip .n-tabs-tab');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.filter({ hasText: '部门' })).toHaveCount(1);
+    await expect(tabs.filter({ hasText: '旧会话标题' })).toHaveCount(0);
   });
 
   test('深色模式切换生效并可还原', async ({ page }) => {
