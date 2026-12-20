@@ -8,6 +8,13 @@ const ROW = '.n-data-table-tbody .n-data-table-tr';
 
 test.describe('导入导出（Zip）', () => {
   const LIST_PATH = '/Admin/User';
+  let importedUserId: number | undefined;
+
+  test.afterEach(async ({ request }) => {
+    if (importedUserId == null) return;
+    await request.delete(`/api/Admin/User/${importedUserId}`).catch(() => undefined);
+    importedUserId = undefined;
+  });
 
   test('导出 Zip 触发 zip 下载且导出地址为同源单斜杠', async ({ page }) => {
     await page.goto(LIST_PATH);
@@ -42,6 +49,7 @@ test.describe('导入导出（Zip）', () => {
     const name = `e2e-zip-${Date.now()}`;
     // 显式主键，避免导入 Merge 命中已有行
     const id = 9_500_000 + (Date.now() % 90_000);
+    importedUserId = id;
     const csv = `Id,Name,DisplayName,Password\n${id},${name},Zip导入,admin123\n`;
 
     // 页面有两个隐藏 file input（导入 / 工具栏自定义上传），按 accept 精确定位导入框

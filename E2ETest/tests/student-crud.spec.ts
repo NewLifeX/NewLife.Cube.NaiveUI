@@ -155,8 +155,12 @@ test.describe('字典参数实体完整操作', () => {
     // 新版元数据 /Admin/Parameter/charts 返回空数组，皮肤按约定隐藏图表入口（SPA-30r）；
     // 改用仍有图表配置的 /Cube/CronJob 验证切换能力。
     await page.goto('/Cube/CronJob');
-    await page.getByRole('button', { name: '图表' }).click();
-    await page.getByRole('button', { name: '表格' }).click();
+    const viewSwitch = page.locator('.list-view-switch .n-radio-button');
+    const chartButton = viewSwitch.filter({ hasText: '图表' });
+    await expect(chartButton).toBeVisible({ timeout: 15_000 });
+    await chartButton.click();
+    await expect(page.locator('.chart-list')).toBeVisible();
+    await viewSwitch.filter({ hasText: '表格' }).click();
     await expect(page.locator('.n-data-table')).toBeVisible();
   });
 
