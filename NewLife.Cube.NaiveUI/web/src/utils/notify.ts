@@ -281,9 +281,9 @@ export const notifyApi = {
   },
   /** 当前用户可见消息的最新编号；没有消息时返回 '0'。 */
   async latestId(): Promise<string> {
-    const res = await cubeApi.client.get('/Notify/List', { params: { pageIndex: 1, pageSize: 1 } });
-    const data = ((res as { data?: { data?: Record<string, unknown> } })?.data?.data ?? {}) as Record<string, unknown>;
-    const items = (data.items ?? []) as unknown[];
+    // 复用所有皮肤代理都已支持的 /Notify/Recent，避免仅为一个游标新增列表接口依赖
+    const res = await cubeApi.client.get('/Notify/Recent', { params: { size: 1 } });
+    const items = ((res as { data?: { data?: unknown[] } })?.data?.data ?? []) as unknown[];
     return normalizeNotification(items[0])?.id ?? '0';
   },
   async incremental(lastId: string | number, size = 20): Promise<NotificationItem[]> {

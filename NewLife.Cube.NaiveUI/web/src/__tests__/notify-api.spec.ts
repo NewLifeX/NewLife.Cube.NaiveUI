@@ -14,24 +14,19 @@ beforeEach(() => {
 });
 
 describe('通知 API', () => {
-  it('取最新编号时查第一页第一条，作为实时流/轮询的初始游标', async () => {
+  it('取最新编号时查最近消息的第一条，作为实时流/轮询的初始游标', async () => {
     get.mockResolvedValueOnce({
       data: {
         code: 0,
-        data: {
-          pageIndex: 1,
-          pageSize: 1,
-          totalCount: 5,
-          items: [{ Id: '9007199254740993', Title: '最新消息', Read: false }],
-        },
+        data: [{ Id: '9007199254740993', Title: '最新消息', Read: false }],
       },
     });
     await expect(notifyApi.latestId()).resolves.toBe('9007199254740993');
-    expect(get).toHaveBeenCalledWith('/Notify/List', { params: { pageIndex: 1, pageSize: 1 } });
+    expect(get).toHaveBeenCalledWith('/Notify/Recent', { params: { size: 1 } });
   });
 
   it('没有消息时最新编号为 0', async () => {
-    get.mockResolvedValueOnce({ data: { code: 0, data: { items: [] } } });
+    get.mockResolvedValueOnce({ data: { code: 0, data: [] } });
     await expect(notifyApi.latestId()).resolves.toBe('0');
   });
 
