@@ -59,14 +59,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { NBadge, NButton, NEmpty, NIcon, NPopover, NSpin, NTag, useMessage } from 'naive-ui';
 import { NotificationsOutline } from '@vicons/ionicons5';
 import { useNotifyStore } from '@/stores/notify';
 import { categoryLabel, formatRelativeTime, levelLabel, type NotificationItem } from '@/utils/notify';
+import { openNotificationLink } from '@/utils/notify-behavior';
 import { t } from '@/utils/i18n';
-import { ref } from 'vue';
 
 const router = useRouter();
 const message = useMessage();
@@ -87,6 +87,8 @@ const statusText = computed(() => {
 
 async function onShow(show: boolean) {
   if (!show) return;
+  // 打开铃铛是用户手势，借此申请桌面通知权限；未授权时高优先级消息仍走站内提示。
+  void notifyStore.requestDesktopPermission();
   loading.value = true;
   try {
     await notifyStore.refresh();
@@ -108,6 +110,17 @@ function viewAll() {
   void router.push('/notify');
 }
 
+function followLink(link: string) {
+  openNotificationLink(link, {
+    navigate: (href) => {
+      void router.push(href).catch(() => {});
+    },
+    openExternal: (href) => {
+      window.open(href, '_blank', 'noopener');
+    },
+  });
+}
+
 async function openItem(item: NotificationItem) {
   try {
     if (!item.read) await notifyStore.markRead(item);
@@ -115,8 +128,7 @@ async function openItem(item: NotificationItem) {
     /* 已读失败不阻塞跳转 */
   }
   if (item.link) {
-    if (/^https?:/i.test(item.link)) window.open(item.link, '_blank', 'noopener');
-    else void router.push(item.link);
+    followLink(item.link);
     return;
   }
   void router.push({ path: '/notify', query: { id: String(item.id) } });

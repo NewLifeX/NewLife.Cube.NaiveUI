@@ -50,8 +50,8 @@
                 :class="['notice-item', { unread: !item.read, active: detail?.id === item.id }]"
                 role="button"
                 tabindex="0"
-                @click="select(item)"
-                @keydown.enter.prevent="select(item)"
+                @click="openItem(item)"
+                @keydown.enter.prevent="openItem(item)"
               >
                 <span class="unread-dot" :class="{ on: !item.read }" />
                 <div class="notice-main">
@@ -70,7 +70,7 @@
                 </div>
                 <div class="notice-actions" @click.stop>
                   <n-button v-if="!item.read" text size="tiny" type="primary" @click="markRead(item)">{{ t('notify.markRead') }}</n-button>
-                  <n-popconfirm @positive-click="remove(item)">
+                  <n-popconfirm v-if="canDeleteNotification(item, isAdmin)" @positive-click="remove(item)">
                     <template #trigger>
                       <n-button text size="tiny" type="error">{{ t('notify.delete') }}</n-button>
                     </template>
@@ -118,14 +118,15 @@
                 <n-descriptions-item v-if="detail.handledBy" :label="t('notify.handledBy')">{{ detail.handledBy }}</n-descriptions-item>
                 <n-descriptions-item v-if="detail.handledTime" :label="t('notify.handledTime')">{{ detail.handledTime }}</n-descriptions-item>
                 <n-descriptions-item v-if="detail.link" :label="t('notify.link')">
-                  <a :href="detail.link" target="_blank" rel="noopener noreferrer">{{ detail.link }}</a>
+                  <a v-if="detailLink" :href="detailLink.href" @click.prevent="followLink(detail.link)">{{ detail.link }}</a>
+                  <span v-else class="mono">{{ detail.link }}</span>
                 </n-descriptions-item>
               </n-descriptions>
-              <div class="handle-box">
+              <div v-if="!detail.handled" class="handle-box">
                 <n-input v-model:value="handleResult" type="textarea" :rows="2" :placeholder="t('notify.handlePlaceholder')" />
                 <n-space justify="end" class="mt-2">
                   <n-button v-if="!detail.read" size="small" @click="markRead(detail)">{{ t('notify.markRead') }}</n-button>
-                  <n-button size="small" type="primary" :loading="handling" :disabled="!detail.bizId" @click="handle(detail)">
+                  <n-button size="small" type="primary" :loading="handling" :disabled="!detail.bizId || handling" @click="handle(detail)">
                     {{ t('notify.submitHandle') }}
                   </n-button>
                 </n-space>
@@ -149,14 +150,16 @@
                 <tr v-for="row in preferences" :key="row.category">
                   <td>{{ categoryLabel(row.category) }}</td>
                   <td v-for="channel in NOTIFY_CHANNELS" :key="channel">
-                    <n-switch size="small" :value="row.channels.includes(channel)" @update:value="(v: boolean) => toggleChannel(row, channel, v)" />
+                    <n-switch
+                      size="small"
+                      :value="row.channels.includes(channel)"
+                      :disabled="savingCategories.includes(row.category)"
+                      @update:value="(v: boolean) => toggleChannel(row, channel, v)"
+                    />
                   </td>
                 </tr>
               </tbody>
             </table>
-            <n-space justify="end" class="mt-3">
-              <n-button size="small" type="primary" :loading="savingPrefs" @click="savePreferences">{{ t('notify.savePreferences') }}</n-button>
-            </n-space>
           </n-card>
 
           <n-card size="small" :title="t('notify.device')">
@@ -164,12 +167,17 @@
               <n-input v-model:value="deviceToken" :placeholder="t('notify.devicePlaceholder')" clearable />
               <n-space>
                 <n-select v-model:value="devicePlatform" :options="platformOptions" style="width: 130px" />
-                <n-button type="primary" :loading="registering" @click="registerDevice">{{ t('notify.register') }}</n-button>
+                <n-button type="primary" :loading="deviceBusy" :disabled="deviceBusy || !deviceToken.trim()" @click="registerDevice">
+                  {{ t('notify.register') }}
+                </n-button>
+                <n-button :loading="deviceBusy" :disabled="deviceBusy || !deviceToken.trim()" @click="unregisterDevice(deviceToken)">
+                  {{ t('notify.unregister') }}
+                </n-button>
               </n-space>
               <div v-for="device in devices" :key="device.token" class="device-row">
                 <span class="mono text-ellipsis">{{ shortToken(device.token) }}</span>
                 <n-tag size="tiny" :bordered="false">{{ device.platform }}</n-tag>
-                <n-button text size="tiny" type="error" @click="unregisterDevice(device.token)">{{ t('notify.unregister') }}</n-button>
+                <n-button text size="tiny" type="error" :disabled="deviceBusy" @click="unregisterDevice(device.token)">{{ t('notify.unregister') }}</n-button>
               </div>
               <div class="caption muted">{{ t('notify.device') }}</div>
             </n-space>
@@ -192,24 +200,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
   NAlert, NButton, NCard, NDescriptions, NDescriptionsItem, NEmpty, NIcon, NInput, NPagination,
   NPopconfirm, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NSwitch, NTag, useMessage,
 } from 'naive-ui';
 import { CheckmarkDoneOutline, SettingsOutline } from '@vicons/ionicons5';
 import { useNotifyStore } from '@/stores/notify';
+import { useUserStore } from '@/stores/user';
 import {
   NOTIFY_CATEGORIES, NOTIFY_CHANNELS, categoryLabel, formatRelativeTime, levelLabel, levelTagType, notifyApi,
   type NotificationItem, type NotificationPreference,
 } from '@/utils/notify';
+import {
+  applyNotificationHandled, applyNotificationRead, applyPersonalReadAll, canDeleteNotification,
+  normalizeDeviceToken, openNotificationLink, resolveNotificationLink, runWithDeviceToken, togglePreferenceChannel,
+} from '@/utils/notify-behavior';
 import { renderSafeContent } from '@/utils/sanitize';
 import { t } from '@/utils/i18n';
 
 const route = useRoute();
+const router = useRouter();
 const message = useMessage();
 const notifyStore = useNotifyStore();
+const userStore = useUserStore();
+const isAdmin = computed(() => userStore.userInfo?.isSystemAdmin === true);
 
 const loading = ref(false);
 const error = ref('');
@@ -222,6 +238,8 @@ const lastEvent = ref<Date | null>(null);
 
 const filter = reactive({ category: '', read: 'all' as 'all' | 'read' | 'unread', range: '7', key: '' });
 const page = reactive({ pageIndex: 1, pageSize: 20, totalCount: 0 });
+let reloadSeq = 0;
+let handledQueryId = '';
 
 const readOptions = computed(() => [
   { label: t('common.all'), value: 'all' },
@@ -240,6 +258,7 @@ const todayCount = computed(() => {
 });
 const lastSyncText = computed(() => (lastSync.value ? lastSync.value.toLocaleTimeString() : '-'));
 const lastEventText = computed(() => (lastEvent.value ? lastEvent.value.toLocaleTimeString() : '-'));
+const detailLink = computed(() => resolveNotificationLink(detail.value?.link));
 
 const statusType = computed(() => (notifyStore.status === 'connected' ? 'success' : notifyStore.status === 'reconnecting' ? 'warning' : 'default'));
 const statusText = computed(() => {
@@ -255,7 +274,32 @@ function rangeStart(): string {
   return date.toISOString().slice(0, 10);
 }
 
+function mergeDetail(current: NotificationItem, fresh: NotificationItem): NotificationItem {
+  return {
+    ...current,
+    ...fresh,
+    read: fresh.read,
+    handled: fresh.handled,
+    readTime: fresh.readTime ?? current.readTime,
+    readChannel: fresh.readChannel ?? current.readChannel,
+    handledBy: fresh.handledBy ?? current.handledBy,
+    handledTime: fresh.handledTime ?? current.handledTime,
+  };
+}
+
+function followLink(link?: string | null) {
+  openNotificationLink(link, {
+    navigate: (href) => {
+      void router.push(href).catch(() => {});
+    },
+    openExternal: (href) => {
+      window.open(href, '_blank', 'noopener');
+    },
+  });
+}
+
 async function reload() {
+  const seq = ++reloadSeq;
   loading.value = true;
   error.value = '';
   try {
@@ -267,19 +311,28 @@ async function reload() {
       start: rangeStart() || undefined,
       key: filter.key || undefined,
     });
+    if (seq !== reloadSeq) return;
     items.value = result.items;
     page.totalCount = result.totalCount;
     lastSync.value = new Date();
-    if (!detail.value && result.items.length) await select(result.items[0]);
     const queryId = String(route.query.id ?? '');
-    if (queryId) {
+    if (!queryId) handledQueryId = '';
+    if (queryId && queryId !== handledQueryId) {
+      handledQueryId = queryId;
       const hit = result.items.find((item) => String(item.id) === queryId);
-      if (hit) await select(hit);
+      if (hit) await loadDetail(hit);
+    }
+    if (detail.value) {
+      const fresh = result.items.find((item) => item.id === detail.value?.id);
+      if (fresh) detail.value = mergeDetail(detail.value, fresh);
+    } else if (result.items.length && seq === reloadSeq) {
+      // 自动预览不标记已读，避免刷新/跨标签同步时把未读消息误读。
+      await loadDetail(result.items[0]);
     }
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : t('notify.loadFailed');
+    if (seq === reloadSeq) error.value = ex instanceof Error ? ex.message : t('notify.loadFailed');
   } finally {
-    loading.value = false;
+    if (seq === reloadSeq) loading.value = false;
   }
 }
 
@@ -292,23 +345,34 @@ function resetFilter() {
   void reload();
 }
 
-async function select(item: NotificationItem) {
+async function loadDetail(item: NotificationItem) {
   detail.value = item;
-  handleResult.value = item.handledBy ? '' : '';
+  handleResult.value = '';
   try {
     const full = await notifyApi.detail(item.id);
-    if (full) detail.value = full;
+    if (full && detail.value?.id === item.id) detail.value = full;
   } catch {
     /* 详情失败保留列表行 */
   }
-  if (!item.read) await markRead(item);
+}
+
+async function select(item: NotificationItem) {
+  await loadDetail(item);
+  const current = detail.value;
+  if (current && !current.read) await markRead(current);
+}
+
+async function openItem(item: NotificationItem) {
+  await select(item);
+  if (item.link) followLink(item.link);
 }
 
 async function markRead(item: NotificationItem) {
+  if (item.read) return;
   try {
     await notifyStore.markRead(item);
-    item.read = true;
-    if (detail.value?.id === item.id) detail.value.read = true;
+    items.value = applyNotificationRead(items.value, item, 'InApp');
+    if (detail.value) detail.value = applyNotificationRead([detail.value], item, 'InApp')[0];
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
   }
@@ -317,8 +381,9 @@ async function markRead(item: NotificationItem) {
 async function markAllRead() {
   try {
     await notifyStore.markAllRead();
-    items.value = items.value.map((item) => ({ ...item, read: true }));
-    if (detail.value) detail.value.read = true;
+    // 与后端一致：全部已读只落个人消息，共享消息保持原状态。
+    items.value = applyPersonalReadAll(items.value);
+    if (detail.value) detail.value = applyPersonalReadAll([detail.value])[0];
     message.success(t('common.success'));
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
@@ -326,14 +391,15 @@ async function markAllRead() {
 }
 
 async function handle(item: NotificationItem) {
-  if (!item.bizId) return;
+  if (!item.bizId || item.handled || handling.value) return;
   handling.value = true;
   try {
-    await notifyApi.handle({ bizId: item.bizId, result: handleResult.value });
-    message.success(t('common.success'));
-    item.handled = true;
-    if (detail.value?.id === item.id) detail.value.handled = true;
+    const ok = await notifyStore.handle(item, handleResult.value);
+    if (!ok) return;
+    items.value = applyNotificationHandled(items.value, item);
+    if (detail.value) detail.value = applyNotificationHandled([detail.value], item)[0];
     handleResult.value = '';
+    message.success(t('common.success'));
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
   } finally {
@@ -342,19 +408,29 @@ async function handle(item: NotificationItem) {
 }
 
 async function remove(item: NotificationItem) {
+  if (!canDeleteNotification(item, isAdmin.value)) return;
   try {
-    await notifyStore.remove(item.id);
+    const ok = await notifyStore.remove(item, isAdmin.value);
+    if (!ok) return;
     items.value = items.value.filter((entry) => entry.id !== item.id);
-    if (detail.value?.id === item.id) detail.value = null;
+    if (detail.value?.id === item.id) {
+      detail.value = null;
+      if (items.value.length) await loadDetail(items.value[0]);
+    }
+    page.totalCount = Math.max(0, page.totalCount - 1);
+    if (!items.value.length && page.pageIndex > 1) {
+      page.pageIndex -= 1;
+      await reload();
+    }
     message.success(t('common.success'));
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
   }
 }
 
-// ── 通知偏好 ──
+// ── 通知偏好（逐项切换即保存） ──
 const preferences = ref<NotificationPreference[]>([]);
-const savingPrefs = ref(false);
+const savingCategories = ref<string[]>([]);
 const preferencesCard = ref<{ $el?: HTMLElement } | null>(null);
 
 async function loadPreferences() {
@@ -369,23 +445,20 @@ async function loadPreferences() {
   }
 }
 
-function toggleChannel(row: NotificationPreference, channel: string, enabled: boolean) {
-  if (enabled) {
-    if (!row.channels.includes(channel)) row.channels = [...row.channels, channel];
-  } else {
-    row.channels = row.channels.filter((item) => item !== channel);
-  }
-}
-
-async function savePreferences() {
-  savingPrefs.value = true;
+async function toggleChannel(row: NotificationPreference, channel: string, enabled: boolean) {
+  if (savingCategories.value.includes(row.category)) return;
+  const previous = [...row.channels];
+  const next = togglePreferenceChannel(previous, channel, enabled);
+  row.channels = next;
+  savingCategories.value = [...savingCategories.value, row.category];
   try {
-    await Promise.all(preferences.value.map((row) => notifyApi.savePreferences(row.category, row.channels)));
+    await notifyApi.savePreferences(row.category, next);
     message.success(t('notify.preferenceSaved'));
   } catch (ex) {
+    row.channels = previous;
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
   } finally {
-    savingPrefs.value = false;
+    savingCategories.value = savingCategories.value.filter((item) => item !== row.category);
   }
 }
 
@@ -398,7 +471,7 @@ function scrollToPreferences() {
 const DEVICE_KEY = 'cube.naive.devices';
 const deviceToken = ref('');
 const devicePlatform = ref('Web');
-const registering = ref(false);
+const deviceBusy = ref(false);
 const devices = ref<Array<{ token: string; platform: string }>>([]);
 
 const platformOptions = [
@@ -430,35 +503,48 @@ function shortToken(token: string): string {
 }
 
 async function registerDevice() {
-  const token = deviceToken.value.trim() || `web-${crypto.randomUUID?.() ?? Date.now()}`;
-  if (!token) {
-    message.warning(t('notify.deviceMissing'));
-    return;
-  }
-  registering.value = true;
+  if (deviceBusy.value) return;
+  deviceBusy.value = true;
   try {
-    await notifyApi.registerDevice(token, devicePlatform.value);
-    if (!devices.value.some((item) => item.token === token)) {
-      devices.value.push({ token, platform: devicePlatform.value });
-      saveDevices();
-    }
-    deviceToken.value = token;
-    message.success(t('notify.registered'));
+    await runWithDeviceToken(
+      deviceToken.value,
+      async (token) => {
+        await notifyApi.registerDevice(token, devicePlatform.value);
+        const existing = devices.value.find((item) => item.token === token);
+        if (existing) existing.platform = devicePlatform.value;
+        else devices.value.push({ token, platform: devicePlatform.value });
+        saveDevices();
+        deviceToken.value = token;
+        message.success(t('notify.registered'));
+      },
+      () => message.warning(t('notify.deviceMissing')),
+    );
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
   } finally {
-    registering.value = false;
+    deviceBusy.value = false;
   }
 }
 
-async function unregisterDevice(token: string) {
+async function unregisterDevice(rawToken: string) {
+  if (deviceBusy.value) return;
+  deviceBusy.value = true;
   try {
-    await notifyApi.unregisterDevice(token);
-    devices.value = devices.value.filter((item) => item.token !== token);
-    saveDevices();
-    message.success(t('notify.unregistered'));
+    await runWithDeviceToken(
+      rawToken,
+      async (token) => {
+        await notifyApi.unregisterDevice(token);
+        devices.value = devices.value.filter((item) => item.token !== token);
+        saveDevices();
+        if (normalizeDeviceToken(deviceToken.value) === token) deviceToken.value = '';
+        message.success(t('notify.unregistered'));
+      },
+      () => message.warning(t('notify.deviceMissing')),
+    );
   } catch (ex) {
     message.error(ex instanceof Error ? ex.message : t('common.failed'));
+  } finally {
+    deviceBusy.value = false;
   }
 }
 
@@ -469,15 +555,17 @@ function onNotification() {
 
 onMounted(async () => {
   loadDevices();
+  window.addEventListener('cube:notification', onNotification);
+  window.addEventListener('cube:notify-sync', onNotification);
   await Promise.all([reload(), loadPreferences()]);
   await notifyStore.init();
   lastEvent.value = new Date();
-  window.addEventListener('cube:notification', onNotification);
 });
 
-// 让监听随组件销毁（简单解绑，避免重复刷新）
-import { onBeforeUnmount } from 'vue';
-onBeforeUnmount(() => window.removeEventListener('cube:notification', onNotification));
+onBeforeUnmount(() => {
+  window.removeEventListener('cube:notification', onNotification);
+  window.removeEventListener('cube:notify-sync', onNotification);
+});
 </script>
 
 <style scoped>

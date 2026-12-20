@@ -158,6 +158,49 @@ export function parseCountEvent(data: string): number | null {
   }
 }
 
+/** 通知编号规范化：空值视为尚未有消息的起点 0，数字去掉前导零。 */
+export function normalizeNotifyCursor(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '0';
+  let text = String(value).trim();
+  if (!text) return '0';
+  if (/^\d+$/.test(text)) {
+    text = text.replace(/^0+(?=\d)/, '');
+  }
+  return text || '0';
+}
+
+/**
+ * 比较两个通知编号。雪花编号超过 Number 安全整数，按十进制字符串比较；
+ * 非数字编号退化为普通字符串比较。
+ */
+export function compareNotifyIds(left: string | number, right: string | number): number {
+  const a = String(left).trim();
+  const b = String(right).trim();
+  if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
+    const x = a.replace(/^0+(?=\d)/, '');
+    const y = b.replace(/^0+(?=\d)/, '');
+    if (x.length !== y.length) return x.length < y.length ? -1 : 1;
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** 新编号是否严格大于当前游标。 */
+export function isNewerNotifyId(id: string | number, current: string | number | null | undefined): boolean {
+  if (current === null || current === undefined || current === '') return true;
+  return compareNotifyIds(id, current) > 0;
+}
+
+function parseChannelList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item ?? '').trim()).filter(Boolean);
+  }
+  return String(raw ?? '')
+    .split(',')
+    .map((channel) => channel.trim())
+    .filter(Boolean);
+}
+
 /**
  * 相对时间（今天 / 昨天 / N 分钟前）。
  *
@@ -236,7 +279,14 @@ export const notifyApi = {
   async remove(id: string | number): Promise<void> {
     await cubeApi.client.post('/Notify/Delete', { Id: id });
   },
-  async incremental(lastId: string | number = 0, size = 20): Promise<NotificationItem[]> {
+  /** 当前用户可见消息的最新编号；没有消息时返回 '0'。 */
+  async latestId(): Promise<string> {
+    const res = await cubeApi.client.get('/Notify/List', { params: { pageIndex: 1, pageSize: 1 } });
+    const data = ((res as { data?: { data?: Record<string, unknown> } })?.data?.data ?? {}) as Record<string, unknown>;
+    const items = (data.items ?? []) as unknown[];
+    return normalizeNotification(items[0])?.id ?? '0';
+  },
+  async incremental(lastId: string | number, size = 20): Promise<NotificationItem[]> {
     const res = await cubeApi.client.get('/Notify/Incremental', { params: { lastId, size } });
     const list = ((res as { data?: { data?: unknown[] } })?.data?.data ?? []) as unknown[];
     return list.map(normalizeNotification).filter((item): item is NotificationItem => !!item);
@@ -254,10 +304,7 @@ export const notifyApi = {
     const list = ((res as { data?: { data?: Array<Record<string, unknown>> } })?.data?.data ?? []) as Array<Record<string, unknown>>;
     return list.map((item) => ({
       category: String(pick(item, 'category') ?? ''),
-      channels: String(pick(item, 'channels') ?? '')
-        .split(',')
-        .map((channel) => channel.trim())
-        .filter(Boolean),
+      channels: parseChannelList(pick(item, 'channels')),
     }));
   },
   async savePreferences(category: string, channels: string[]): Promise<void> {
@@ -281,11 +328,25 @@ export interface NotifyStreamHandlers {
   onStatus?: (status: NotifyStreamStatus) => void;
 }
 
+/** 实时流可注入依赖（测试用） */
+export interface NotifyStreamDeps {
+  createEventSource?: (url: string) => EventSource;
+  getTicket?: () => Promise<string>;
+  getLatestId?: () => Promise<string | number | null | undefined>;
+  incremental?: (lastId: string | number) => Promise<NotificationItem[]>;
+  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+  setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
+  clearInterval?: (timer: ReturnType<typeof setInterval>) => void;
+}
+
 export interface NotifyStream {
   start: () => void;
   stop: () => void;
   reconnect: () => void;
   status: () => NotifyStreamStatus;
+  /** 当前游标；尚未成功取得最新编号时为 null。 */
+  lastId: () => string | null;
 }
 
 /**
@@ -297,33 +358,27 @@ export interface NotifyStream {
  */
 export function createNotifyStream(
   handlers: NotifyStreamHandlers,
-  deps?: {
-    createEventSource?: (url: string) => EventSource;
-    getTicket?: () => Promise<string>;
-    incremental?: (lastId: string | number) => Promise<NotificationItem[]>;
-    setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-    clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-  },
+  deps: NotifyStreamDeps = {},
 ): NotifyStream {
   const createEventSource =
-    deps?.createEventSource ??
+    deps.createEventSource ??
     ((url: string) => {
       if (typeof EventSource === 'undefined') throw new Error('EventSource is not supported');
       return new EventSource(url);
     });
-  const getTicket = deps?.getTicket ?? (async () => (await notifyApi.streamTicket()).ticket);
-  const incremental = deps?.incremental ?? ((lastId: string | number) => notifyApi.incremental(lastId));
-  const setTimer = deps?.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-  const clearTimer = deps?.clearTimer ?? ((timer) => clearTimeout(timer));
+  const getTicket = deps.getTicket ?? (async () => (await notifyApi.streamTicket()).ticket);
+  const getLatestId = deps.getLatestId ?? (() => notifyApi.latestId());
+  const incremental = deps.incremental ?? ((lastId: string | number) => notifyApi.incremental(lastId));
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((timer) => clearTimeout(timer));
+  const setIntervalFn = deps.setInterval ?? ((fn, ms) => setInterval(fn, ms));
+  const clearIntervalFn = deps.clearInterval ?? ((timer) => clearInterval(timer));
 
   let source: EventSource | null = null;
-  let lastId: string | number = 0;
-
-  /** 雪花编号按长度与字典序比较，避免 Number 精度丢失 */
-  function isNewer(id: string): boolean {
-    const current = String(lastId);
-    return id.length > current.length || (id.length === current.length && id > current);
-  }
+  /** null 表示尚未定位起点；'0' 表示账号下确实没有历史消息。 */
+  let lastId: string | null = null;
+  let cursorPromise: Promise<boolean> | null = null;
+  let generation = 0;
   let retry = 3000;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -335,24 +390,60 @@ export function createNotifyStream(
     handlers.onStatus?.(next);
   }
 
+  /**
+   * 先取当前最新编号作为起点，避免 firstId=0 时 /Incremental 从历史第一条开始回放。
+   * 失败不降级到 0，由重连/轮询兜底稍后重试。
+   */
+  function ensureCursor(): Promise<boolean> {
+    if (lastId !== null) return Promise.resolve(true);
+    if (cursorPromise) return cursorPromise;
+    cursorPromise = (async () => {
+      try {
+        const latest = await getLatestId();
+        lastId = normalizeNotifyCursor(latest);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        cursorPromise = null;
+      }
+    })();
+    return cursorPromise;
+  }
+
+  async function pollOnce() {
+    if (stopped || lastId === null) return;
+    try {
+      const list = await incremental(lastId);
+      if (stopped) return;
+      // 等待期间 SSE 可能已推进游标，重新读取当前值再做去重。
+      let cursor = lastId;
+      const fresh: NotificationItem[] = [];
+      const ordered = [...list].sort((a, b) => compareNotifyIds(a.id, b.id));
+      for (const item of ordered) {
+        if (!isNewerNotifyId(item.id, cursor)) continue;
+        cursor = normalizeNotifyCursor(item.id);
+        fresh.push(item);
+      }
+      lastId = cursor;
+      for (const item of fresh) handlers.onNotification?.(item);
+    } catch {
+      /* 轮询失败下次再试 */
+    }
+  }
+
   function startPolling() {
     if (pollTimer) return;
-    pollTimer = setInterval(async () => {
-      try {
-        const list = await incremental(lastId);
-        for (const item of list) {
-          if (isNewer(item.id)) lastId = item.id;
-          handlers.onNotification?.(item);
-        }
-      } catch {
-        /* 轮询失败下次再试 */
-      }
+    pollTimer = setIntervalFn(() => {
+      void pollOnce();
     }, 10_000);
+    // 断线瞬间立即补一次，不必等满一个轮询周期。
+    void pollOnce();
   }
 
   function stopPolling() {
     if (!pollTimer) return;
-    clearInterval(pollTimer);
+    clearIntervalFn(pollTimer);
     pollTimer = null;
   }
 
@@ -366,46 +457,58 @@ export function createNotifyStream(
     updateStatus('reconnecting');
     startPolling();
     if (timer) clearTimer(timer);
+    const delay = retry;
+    retry = Math.min(retry * 2, 30_000);
     timer = setTimer(() => {
       timer = null;
       void connect();
-    }, retry);
-    retry = Math.min(retry * 2, 30_000);
+    }, delay);
   }
 
   async function connect() {
     if (stopped) return;
+    const current = ++generation;
     closeSource();
     updateStatus('connecting');
+    const ready = await ensureCursor();
+    if (stopped || current !== generation) return;
+    if (!ready) {
+      scheduleReconnect();
+      return;
+    }
     try {
       const ticket = await getTicket();
-      if (stopped) return;
+      if (stopped || current !== generation) return;
       if (!ticket) throw new Error('missing ticket');
-      const query = new URLSearchParams({ ticket });
-      if (String(lastId) !== '0') query.set('lastId', String(lastId));
+      const query = new URLSearchParams({ ticket, lastId: lastId ?? '0' });
       const es = createEventSource(`/Notify/Stream?${query.toString()}`);
       source = es;
       es.onopen = () => {
+        if (stopped || current !== generation) return;
         retry = 3000;
         stopPolling();
         updateStatus('connected');
       };
       es.addEventListener('notification', (event) => {
+        if (stopped || current !== generation) return;
         const item = parseNotificationEvent((event as MessageEvent).data);
         if (!item) return;
-        if (isNewer(item.id)) lastId = item.id;
+        if (lastId !== null && !isNewerNotifyId(item.id, lastId)) return;
+        lastId = normalizeNotifyCursor(item.id);
         handlers.onNotification?.(item);
       });
       es.addEventListener('count', (event) => {
+        if (stopped || current !== generation) return;
         const count = parseCountEvent((event as MessageEvent).data);
         if (count !== null) handlers.onCount?.(count);
       });
       es.onerror = () => {
+        if (stopped || current !== generation) return;
         closeSource();
         scheduleReconnect();
       };
     } catch {
-      scheduleReconnect();
+      if (!stopped && current === generation) scheduleReconnect();
     }
   }
 
@@ -418,6 +521,7 @@ export function createNotifyStream(
     },
     stop() {
       stopped = true;
+      generation += 1;
       closeSource();
       stopPolling();
       if (timer) clearTimer(timer);
@@ -432,5 +536,6 @@ export function createNotifyStream(
       void connect();
     },
     status: () => status,
+    lastId: () => lastId,
   };
 }
