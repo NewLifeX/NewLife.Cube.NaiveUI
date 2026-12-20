@@ -5,7 +5,7 @@ test.describe('个人资料与安全设置', () => {
   test('用户菜单进入个人资料并可保存昵称', async ({ page }) => {
     await page.goto('/home');
     await page.getByRole('button', { name: /管理员/ }).click();
-    await page.getByText('个人资料', { exact: true }).click();
+    await page.locator('.n-dropdown-option').filter({ hasText: '个人资料' }).click();
     await page.waitForURL('**/account/profile');
 
     const card = page.locator('.profile-card');
@@ -35,6 +35,13 @@ test.describe('个人资料与安全设置', () => {
 
     const passwordCard = page.locator('.n-card').filter({ hasText: '修改密码' });
     const inputs = passwordCard.locator('input[type="password"]');
+    // 普通登录要求旧密码，先验证空旧密码被拦截
+    await inputs.nth(1).fill('123456');
+    await inputs.nth(2).fill('123456');
+    await passwordCard.getByRole('button', { name: '修改密码' }).click();
+    await expect(passwordCard.locator('.n-alert')).toContainText(/旧密码|原密码/);
+
+    await inputs.nth(0).fill('e2e-old-password');
     await inputs.nth(1).fill('123');
     await inputs.nth(2).fill('123');
     await passwordCard.getByRole('button', { name: '修改密码' }).click();

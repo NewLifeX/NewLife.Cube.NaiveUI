@@ -94,6 +94,7 @@ import type { AuthCategory, LoginConfig, SiteConfig } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { validatePassword, validatePasswordConfirm } from '@/utils/password';
 import { saveTenant } from '@/utils/tenant';
+import { resolveLoginTokens, saveLoginSession } from '@/utils/token';
 
 const router = useRouter();
 const route = useRoute();
@@ -293,8 +294,13 @@ async function onSubmit() {
       pendingMessage.value = t('register.successActivate');
       return;
     }
-    if (data.accessToken) {
-      cubeApi.tokenManager.setToken(data.accessToken, data.expireIn);
+    const tokens = resolveLoginTokens(data);
+    if (tokens.accessToken) {
+      // 注册成功后端直接签发续期凭据：按响应授予资格，后续访问令牌过期可自动续期
+      saveLoginSession(cubeApi.tokenManager, data, {
+        remember: !!tokens.refreshToken,
+        userName: form.username || channelAccount.value,
+      });
       message.success(t('register.successSignedIn'));
       await router.push('/home');
       return;

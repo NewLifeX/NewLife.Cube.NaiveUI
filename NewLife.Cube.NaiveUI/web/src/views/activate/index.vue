@@ -8,8 +8,8 @@
 
       <n-spin :show="linking">
         <n-result
-          v-if="linkResult"
-          :status="linkResult.success ? 'success' : 'error'"
+          v-if="linkResult?.success"
+          status="success"
           :title="linkResult.title"
           :description="linkResult.subtitle"
         >
@@ -19,6 +19,9 @@
         </n-result>
 
         <template v-else>
+          <n-alert v-if="linkResult && !linkResult.success" type="error" class="activate-alert" :bordered="false">
+            {{ linkResult.subtitle }}
+          </n-alert>
           <n-alert v-if="messageText" :type="success ? 'success' : 'error'" class="activate-alert" :bordered="false">
             {{ messageText }}
           </n-alert>
@@ -158,8 +161,15 @@ onMounted(async () => {
   }
 
   const token = String(route.query.token ?? '');
-  const account = String(route.query.account ?? route.query.user ?? '');
+  const rawAccount = String(route.query.account ?? route.query.user ?? '');
+  let account = rawAccount;
+  try {
+    account = decodeURIComponent(rawAccount);
+  } catch {
+    /* 非法编码按原文预填 */
+  }
   form.account = account;
+  form.channel = /^1[3-9]\d{9}$/.test(account) ? 'sms' : 'mail';
   if (token && account) await activateByLink(token, account);
 });
 

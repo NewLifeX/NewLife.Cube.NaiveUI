@@ -58,23 +58,39 @@
           <n-form :model="passwordForm" label-placement="top" @submit.prevent="changePassword">
             <n-grid :cols="'1 s:3'" :x-gap="16" responsive="screen">
               <n-gi>
-                <n-form-item :label="t('security.oldPassword')">
+                <n-form-item v-if="requireOldPass" :label="t('security.oldPassword')" required>
                   <n-input
                     v-model:value="passwordForm.oldPassword"
                     type="password"
                     show-password-on="click"
-                    :placeholder="t('security.ssoHint')"
+                    :placeholder="t('security.oldPassword')"
+                    autocomplete="current-password"
                   />
+                </n-form-item>
+                <n-form-item v-else :label="t('security.oldPassword')">
+                  <n-text depth="3" class="sso-password-note">
+                    {{ t('security.ssoHint') }}<template v-if="ssoName"> · {{ ssoName }}</template>
+                  </n-text>
                 </n-form-item>
               </n-gi>
               <n-gi>
                 <n-form-item :label="t('security.newPassword')">
-                  <n-input v-model:value="passwordForm.newPassword" type="password" show-password-on="click" />
+                  <n-input
+                    v-model:value="passwordForm.newPassword"
+                    type="password"
+                    show-password-on="click"
+                    autocomplete="new-password"
+                  />
                 </n-form-item>
               </n-gi>
               <n-gi>
                 <n-form-item :label="t('security.confirmPassword')">
-                  <n-input v-model:value="passwordForm.newPassword2" type="password" show-password-on="click" />
+                  <n-input
+                    v-model:value="passwordForm.newPassword2"
+                    type="password"
+                    show-password-on="click"
+                    autocomplete="new-password"
+                  />
                 </n-form-item>
               </n-gi>
             </n-grid>
@@ -165,7 +181,7 @@ import { NButton, NPopconfirm, useDialog, useMessage, type DataTableColumns } fr
 import type { BindsResult, LoginConfig, UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import UserNav from '@/components/UserNav.vue';
-import { validatePassword, validatePasswordConfirm } from '@/utils/password';
+import { validateChangePasswordForm } from '@/utils/password';
 import { t } from '@/utils/i18n';
 
 const router = useRouter();
@@ -190,6 +206,10 @@ const channelOptions = [
 const passwordForm = reactive({ oldPassword: '', newPassword: '', newPassword2: '' });
 const passwordError = ref('');
 const changing = ref(false);
+/** 是否需要校验旧密码。SSO 登录可免，普通登录必须；策略接口不可用时保守要求旧密码 */
+const requireOldPass = ref(true);
+/** SSO 渠道标识（仅展示，不参与校验） */
+const ssoName = ref('');
 
 // MFA
 const mfaAvailable = ref(false);
@@ -304,19 +324,19 @@ async function verifyContact() {
 
 async function changePassword() {
   passwordError.value = '';
-  const passwordRuleError = validatePassword(passwordForm.newPassword, config.value?.security);
-  if (passwordRuleError) {
-    passwordError.value = passwordRuleError;
-    return;
-  }
-  const confirmError = validatePasswordConfirm(passwordForm.newPassword, passwordForm.newPassword2);
-  if (confirmError) {
-    passwordError.value = confirmError;
+  const validationError = validateChangePasswordForm(passwordForm, config.value?.security, requireOldPass.value);
+  if (validationError) {
+    passwordError.value = validationError;
     return;
   }
   changing.value = true;
   try {
-    const res = await cubeApi.user.changePassword({ ...passwordForm });
+    // SSO 免旧密码场景不提交旧密码字段；共享 API 内部按需做 RSA Challenge 加密
+    const res = await cubeApi.user.changePassword({
+      oldPassword: requireOldPass.value ? passwordForm.oldPassword : undefined,
+      newPassword: passwordForm.newPassword,
+      newPassword2: passwordForm.newPassword2,
+    });
     if (res.code !== 0) {
       passwordError.value = res.message || t('common.updateFailed');
       return;
@@ -329,6 +349,19 @@ async function changePassword() {
     passwordError.value = ex instanceof Error ? ex.message : t('common.updateFailed');
   } finally {
     changing.value = false;
+  }
+}
+
+/** 查询改密前置条件：普通登录校验旧密码，SSO 登录隐藏并跳过旧密码 */
+async function loadPasswordPolicy() {
+  try {
+    const res = await cubeApi.user.changePasswordPolicy();
+    if (res?.code === 0 && typeof res.data?.requireOldPass === 'boolean') {
+      requireOldPass.value = res.data.requireOldPass;
+      ssoName.value = res.data.ssoName?.trim() || '';
+    }
+  } catch {
+    // 接口不可用时保持保守默认：仍要求旧密码，避免 SSO 判断缺失导致安全降级
   }
 }
 
@@ -449,7 +482,10 @@ function closeAccount() {
   });
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  void loadPasswordPolicy();
+});
 
 onBeforeUnmount(() => {
   if (contactTimer) clearInterval(contactTimer);
@@ -464,6 +500,12 @@ onBeforeUnmount(() => {
 }
 .security-alert {
   margin-bottom: 12px;
+}
+.sso-password-note {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.5;
 }
 .verify-tag {
   margin-left: 8px;

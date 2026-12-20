@@ -41,6 +41,18 @@
             </dl>
 
             <div class="identity-actions">
+              <n-button
+                block
+                :loading="exporting"
+                :disabled="exporting"
+                data-role="export-personal"
+                @click="exportPersonal"
+              >
+                <template #icon>
+                  <n-icon><DownloadOutline /></n-icon>
+                </template>
+                {{ t('common.export') }}
+              </n-button>
               <n-button type="primary" secondary block @click="router.push('/account/security')">
                 {{ t('account.securityTitle') }}
               </n-button>
@@ -164,11 +176,13 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useMessage } from 'naive-ui';
+import { DownloadOutline } from '@vicons/ionicons5';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { fetchTenants } from '@/api/tenants';
 import UserNav from '@/components/UserNav.vue';
 import { useUserStore } from '@/stores/user';
+import { downloadPersonalData } from './profileExport.logic';
 import {
   describeTenantFailure,
   isCurrentTenant,
@@ -214,6 +228,7 @@ async function loadTenants() {
 const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
+const exporting = ref(false);
 const error = ref('');
 const avatarInput = ref<HTMLInputElement | null>(null);
 const info = ref<UserInfo | null>(null);
@@ -341,6 +356,20 @@ async function save() {
     error.value = ex instanceof Error ? ex.message : t('common.saveFailed');
   } finally {
     saving.value = false;
+  }
+}
+
+/** 下载当前登录用户自己的个人数据：走带认证的 blob 请求，不在地址中携带令牌 */
+async function exportPersonal(): Promise<void> {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    await downloadPersonalData((url, config) => cubeApi.client.get(url, config));
+    message.success(t('common.success'));
+  } catch (ex) {
+    message.error(t('list.exportFailed', ex instanceof Error ? ex.message : ''));
+  } finally {
+    exporting.value = false;
   }
 }
 

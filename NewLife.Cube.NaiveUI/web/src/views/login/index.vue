@@ -66,6 +66,19 @@
       </n-alert>
       <n-alert v-if="errorMessage" type="error" class="login-alert" :bordered="false">{{ errorMessage }}</n-alert>
 
+      <div v-if="tenantTip || showTenantSwitch" class="tenant-context">
+        <n-alert v-if="tenantTip" type="info" :bordered="false" class="tenant-tip">{{ tenantTip }}</n-alert>
+        <n-select
+          v-if="showTenantSwitch"
+          :value="currentTenantId"
+          :options="tenantSelectOptions"
+          size="small"
+          :placeholder="t('login.tenantCode')"
+          class="tenant-select"
+          @update:value="handleTenantSwitch"
+        />
+      </div>
+
       <n-tabs v-model:value="activeTab" type="line" animated>
         <!-- 密码登录 -->
         <n-tab-pane v-if="passwordEnabled" name="password" :tab="t('login.passwordLogin')">
@@ -91,9 +104,7 @@
                 </div>
               </div>
             </n-form-item>
-            <!-- 多租户：明确告知正在登录哪个租户（后端已用 EnableTenant && LoginShowTenant 合成该开关） -->
-            <n-alert v-if="tenantTip" type="info" :bordered="false" class="tenant-tip">{{ tenantTip }}</n-alert>
-            <n-form-item v-if="enableTenant" :label="t('login.tenantCode')">
+            <n-form-item v-if="enableTenant && !showTenantSwitch" :label="t('login.tenantCode')">
               <n-input v-model:value="tenantCode" :placeholder="t('search.enter', t('login.tenantCode'))" clearable />
             </n-form-item>
             <n-form-item>
@@ -212,7 +223,7 @@ import { saveTenant } from '@/utils/tenant';
 import { resolveLoginRedirect } from '@/utils/redirect';
 import { sanitizeHtml } from '@/utils/sanitize';
 import { t, I18N_LANGUAGES } from '@/utils/i18n';
-import type { LoginTenantFields } from '@/utils/tenantDenied';
+import { resolveLoginTokens, saveLoginSession } from '@/utils/token';
 import LanguageSwitch from '@/components/LanguageSwitch.vue';
 
 const route = useRoute();
@@ -238,6 +249,7 @@ const pendingAccount = ref('');
 const pendingChannel = ref('mail');
 const remember = ref(false);
 const tenantCode = ref('');
+const selectedTenantId = ref<number | null>(null);
 
 // 图形验证码
 const showCaptcha = ref(false);
@@ -252,6 +264,9 @@ const mfaToken = ref('');
 const mfaCode = ref('');
 const mfaError = ref('');
 const mfaLoading = ref(false);
+// MFA 是账密/验证码登录的第二步：沿用第一步的“记住我”选择与账号，成功后写入同一续期会话
+const mfaRemember = ref(false);
+const mfaAccount = ref('');
 
 const logoSrc = computed(() => siteConfig.value?.logo || '');
 const languageCount = I18N_LANGUAGES.length;
@@ -265,38 +280,102 @@ const mailEnabled = computed(() => loginConfig.value?.login?.mail === true);
 const registerEnabled = computed(() => loginConfig.value?.register?.enabled === true);
 const forgotEnabled = computed(() => smsEnabled.value || mailEnabled.value);
 const enableTenant = computed(() => loginConfig.value?.enableTenant === true);
+const tenantOptions = computed(() => loginConfig.value?.tenants ?? []);
+const showTenantSwitch = computed(() => loginConfig.value?.loginTenantSwitch === true && tenantOptions.value.length > 0);
+const currentTenantId = computed<number | null>(() => {
+  if (selectedTenantId.value != null) return selectedTenantId.value;
+  const code = loginConfig.value?.code;
+  if (!code) return null;
+  return tenantOptions.value.find((item) => item.code === code)?.id ?? null;
+});
+const currentTenantName = computed(() => {
+  if (loginConfig.value?.tenantName) return loginConfig.value.tenantName;
+  return tenantOptions.value.find((item) => item.id === currentTenantId.value)?.name || '';
+});
+const tenantSelectOptions = computed(() =>
+  tenantOptions.value.map((item) => ({ label: item.name || item.code || `#${item.id}`, value: item.id })),
+);
+const tenantQuery = computed(() => {
+  const value = route.query.tenant;
+  const text = Array.isArray(value) ? value[0] : value;
+  return typeof text === 'string' && text.trim() ? text.trim() : undefined;
+});
 // 已开启「登录页显示租户」且解析到租户时提示，避免用户进到默认租户而毫不知情
 const tenantTip = computed(() => {
-  // 共享包类型尚未含租户字段，按后端契约断言（见 utils/tenantDenied）
-  const cfg = loginConfig.value as (typeof loginConfig.value & LoginTenantFields) | null;
-  if (!cfg?.loginShowTenant || !cfg.tenantName) return '';
-  return t('login.signingIn', cfg.tenantName);
+  const cfg = loginConfig.value;
+  if (!cfg?.loginShowTenant || !currentTenantName.value) return '';
+  return t('login.signingIn', currentTenantName.value);
 });
 const ssoPending = computed(() => route.query.ssoPending === '1');
 
+async function loadLoginConfig(tenant?: string) {
+  const [configRes, siteRes] = await Promise.all([
+    tenant ? cubeApi.user.getLoginConfig(tenant) : cubeApi.user.getLoginConfig(),
+    (tenant ? cubeApi.site.getSite(tenant) : cubeApi.site.getSite()).catch(() => null),
+  ]);
+  const cfg = configRes?.data ?? null;
+  loginConfig.value = cfg;
+  if (siteRes?.data) {
+    siteConfig.value = siteRes.data;
+    appStore.setSiteConfig(siteRes.data);
+  }
+  oauthProviders.value = cfg?.oauth ?? [];
+  tenantCode.value = cfg?.code || tenant || '';
+  if (cfg?.login?.password === false) {
+    if (cfg.login.sms) activeTab.value = 'sms';
+    else if (cfg.login.mail) activeTab.value = 'email';
+  }
+  showCaptcha.value = cfg?.login?.captcha === true;
+  captchaCode.value = '';
+  if (showCaptcha.value) {
+    await loadCaptcha();
+  } else {
+    captchaId.value = '';
+    captchaSvg.value = '';
+    captchaImageSrc.value = '';
+  }
+}
+
+function shouldAutoOAuth(): boolean {
+  const cfg = loginConfig.value;
+  return !!cfg && cfg.login?.password === false && (cfg.oauth?.length ?? 0) === 1;
+}
+
+function autoOAuthIfNeeded(): boolean {
+  if (!shouldAutoOAuth()) return false;
+  const name = loginConfig.value?.oauth?.[0]?.name;
+  if (!name) return false;
+  oauthLogin(name);
+  return true;
+}
+
+async function handleTenantSwitch(tenantId: number | null) {
+  if (tenantId == null || tenantId === currentTenantId.value) return;
+  const previous = selectedTenantId.value ?? currentTenantId.value;
+  const target = tenantOptions.value.find((item) => item.id === tenantId);
+  const key = target?.code || String(tenantId);
+  selectedTenantId.value = tenantId;
+  try {
+    await loadLoginConfig(key);
+    errorMessage.value = '';
+    void router.replace({ query: { ...route.query, tenant: key } });
+    autoOAuthIfNeeded();
+  } catch (ex) {
+    selectedTenantId.value = previous;
+    message.error(ex instanceof Error ? ex.message : t('tenant.switchFailed'));
+  }
+}
+
 onMounted(async () => {
   if (cubeApi.tokenManager.getToken()) {
-    void router.replace(resolveLoginRedirect(route.query.redirect));
+    await router.replace(resolveLoginRedirect(route.query.redirect));
     return;
   }
   try {
-    const [configRes, siteRes] = await Promise.all([cubeApi.user.getLoginConfig(), cubeApi.site.getSite().catch(() => null)]);
-    loginConfig.value = configRes.data;
-    siteConfig.value = siteRes?.data ?? null;
-    if (siteRes?.data) appStore.setSiteConfig(siteRes.data);
-    oauthProviders.value = configRes.data?.oauth ?? [];
-    tenantCode.value = configRes.data?.code ?? '';
-
-    if (configRes.data?.login?.password === false) {
-      if (configRes.data.login.sms) activeTab.value = 'sms';
-      else if (configRes.data.login.mail) activeTab.value = 'email';
-    }
-    if (configRes.data?.login?.captcha) {
-      showCaptcha.value = true;
-      await loadCaptcha();
-    }
-  } catch {
-    /* 配置加载失败不阻塞登录 */
+    await loadLoginConfig(tenantQuery.value);
+    autoOAuthIfNeeded();
+  } catch (ex) {
+    errorMessage.value = ex instanceof Error ? ex.message : t('login.loginFailed');
   }
 });
 
@@ -319,7 +398,11 @@ async function loadCaptcha() {
   }
 }
 
-function handleLoginResult(res: { code: number; message?: string; data?: LoginResult | null }): boolean {
+function handleLoginResult(
+  res: { code: number; message?: string; data?: LoginResult | null },
+  remember = false,
+  account = '',
+): boolean {
   const messageText = res.message ?? '';
   const data = (res.data ?? {}) as LoginResult & {
     mfaToken?: string;
@@ -347,6 +430,8 @@ function handleLoginResult(res: { code: number; message?: string; data?: LoginRe
   const token = data.mfaToken ?? /mfa_required:(\S+)/.exec(messageText)?.[1];
   if (token) {
     mfaToken.value = token;
+    mfaRemember.value = remember;
+    mfaAccount.value = account;
     mfaCode.value = '';
     mfaError.value = '';
     mfaVisible.value = true;
@@ -361,7 +446,7 @@ function handleLoginResult(res: { code: number; message?: string; data?: LoginRe
     return false;
   }
 
-  if (res.code === 0 && data.accessToken) return true;
+  if (res.code === 0 && resolveLoginTokens(data).accessToken) return true;
 
   if (showCaptcha.value) void loadCaptcha();
   errorMessage.value = messageText || t('login.loginFailed');
@@ -399,13 +484,19 @@ async function handlePasswordLogin() {
   loading.value = true;
   try {
     if (enableTenant.value) saveTenant(tenantCode.value.trim());
+    const account = form.username.trim();
     const res = await cubeApi.user.loginWithPassword(form.username, form.password, {
       captchaId: captchaId.value || undefined,
       captchaCode: captchaCode.value || undefined,
       remember: remember.value,
     });
-    if (res.data?.accessToken) cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
-    if (handleLoginResult(res)) await finishLogin();
+    if (res.code === 0) {
+      saveLoginSession(cubeApi.tokenManager, res.data, {
+        remember: remember.value,
+        userName: account,
+      });
+    }
+    if (handleLoginResult(res, remember.value, account)) await finishLogin();
   } catch (ex) {
     errorMessage.value = describeLoginError(ex);
     message.error(errorMessage.value);
@@ -430,9 +521,13 @@ async function handleCodeLogin(category: 'mobile' | 'mail') {
   loadingRef.value = true;
   try {
     if (enableTenant.value) saveTenant(tenantCode.value.trim());
-    const res = await cubeApi.user.login({ username: data.username, password: data.code, category });
-    if (res.data?.accessToken) cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
-    if (handleLoginResult(res)) await finishLogin();
+    const account = data.username.trim();
+    // 验证码页签没有独立的“记住我”勾选框：与 Vue 皮肤一致，启用续期时按记住登录处理
+    const res = await cubeApi.user.login({ username: data.username, password: data.code, category, remember: true });
+    if (res.code === 0) {
+      saveLoginSession(cubeApi.tokenManager, res.data, { remember: true, userName: account });
+    }
+    if (handleLoginResult(res, true, account)) await finishLogin();
   } catch (ex) {
     errorMessage.value = describeLoginError(ex);
     message.error(errorMessage.value);
@@ -450,8 +545,13 @@ async function submitMfa() {
   mfaError.value = '';
   try {
     const res = await cubeApi.user.mfaVerify({ mfaToken: mfaToken.value, code: mfaCode.value });
-    if (res.data?.accessToken) {
-      cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
+    if (
+      res.code === 0 &&
+      saveLoginSession(cubeApi.tokenManager, res.data, {
+        remember: mfaRemember.value,
+        userName: mfaAccount.value,
+      })
+    ) {
       mfaVisible.value = false;
       await finishLogin();
       return;
@@ -718,6 +818,15 @@ function oauthLogin(name: string) {
 }
 .login-alert {
   margin-bottom: 12px;
+}
+.tenant-context {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.tenant-select {
+  width: 100%;
 }
 .captcha-row {
   display: flex;
