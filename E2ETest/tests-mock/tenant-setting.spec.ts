@@ -757,7 +757,7 @@ test.describe('SPA-12 顶栏与我的租户页共用切换锁', () => {
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBeNull();
   });
 
-  test('从顶栏发起：顶栏自身不能连发，我的租户页入口同时禁用，放行后正常刷新', async ({ page, context, baseURL }) => {
+  test('从顶栏发起：顶栏自身不能连发，我的租户页入口同时禁用，放行后回到首页', async ({ page, context, baseURL }) => {
     const release = gate();
     const mock = await installMockApi(page, context, baseURL!, {
       members: manyMembers(4),
@@ -785,7 +785,8 @@ test.describe('SPA-12 顶栏与我的租户页共用切换锁', () => {
     const reloaded = page.waitForEvent('load');
     release.open();
     await reloaded;
-    await expect(page.getByTestId('tenants-current-name')).toHaveText('租户3');
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.locator('.tenant-label')).toHaveText('租户3');
     expect(mock.switchCalls).toHaveLength(1);
   });
 

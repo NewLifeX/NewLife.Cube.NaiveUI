@@ -17,7 +17,7 @@ const META = {
   search: [
     { name: 'q', displayName: '关键字', typeName: 'String', kind: 'keyword' },
     // 真实 /meta 含有 TenantId 搜索字段，必须被入口路由 tenantId 覆盖且不能参与业务筛选
-    { name: 'TenantId', displayName: '租户编号', typeName: 'Int32' },
+    { name: 'TenantId', displayName: '租户编号', typeName: 'Int32', itemType: 'number' },
   ],
   addForm: [],
   editForm: [{ name: 'UserName', displayName: '用户', typeName: 'String' }],
@@ -42,7 +42,7 @@ const DEMO_META = {
   ],
   search: [
     { name: 'q', displayName: '关键字', typeName: 'String', kind: 'keyword' },
-    { name: 'TenantId', displayName: '租户编号', typeName: 'Int32' },
+    { name: 'TenantId', displayName: '租户编号', typeName: 'Int32', itemType: 'number' },
   ],
   addForm: [],
   editForm: [],

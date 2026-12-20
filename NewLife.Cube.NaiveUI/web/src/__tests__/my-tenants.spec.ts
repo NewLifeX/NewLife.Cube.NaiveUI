@@ -195,6 +195,21 @@ describe('响应形态校验', () => {
     }
   });
 
+  it('技术字段校验错误不把英文细节暴露给用户，界面使用本地化兜底', () => {
+    let error: unknown;
+    try {
+      parseTenantsResponse(ok({ currentTenantId: 0, isSystemAdmin: false, items: [] }));
+    } catch (ex) {
+      error = ex;
+    }
+    expect(error).toBeInstanceOf(InvalidTenantResponseError);
+    expect((error as Error).message).toBe('');
+    expect(describeTenantFailure(error, '租户信息加载失败', '网络异常')).toEqual({
+      unauthorized: false,
+      message: '租户信息加载失败',
+    });
+  });
+
   it('有效响应：未开启多租户与空成员关系是合法结果', () => {
     expect(parseTenantsResponse(ok({ enableTenant: false, currentTenantId: 0, isSystemAdmin: true, items: [] }))).toEqual({
       enableTenant: false,

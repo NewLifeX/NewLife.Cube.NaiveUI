@@ -184,25 +184,25 @@ function bodyMessage(body: unknown): string {
 
 function requireBoolean(source: Record<string, unknown>, name: string, owner: string): boolean {
   const value = pick(source, name);
-  if (typeof value !== 'boolean') throw new InvalidTenantResponseError(`${owner}.${name} must be a boolean`);
+  if (typeof value !== 'boolean') throw new InvalidTenantResponseError();
   return value;
 }
 
 function requireInt(source: Record<string, unknown>, name: string, owner: string, min: number): number {
   const value = pick(source, name);
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
-    throw new InvalidTenantResponseError(`${owner}.${name} must be an integer >= ${min}`);
+    throw new InvalidTenantResponseError();
   }
   return value;
 }
 
 /** 严格解析一条成员关系：必需字段缺失或类型不对直接判定响应无效，不能用默认值掩盖（例如缺 canSwitch 会被当成不可切换） */
 function parseMembership(value: unknown, index: number): TenantMembership {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidTenantResponseError(`items[${index}] must be an object`);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidTenantResponseError();
   const item = value as Record<string, unknown>;
   const owner = `items[${index}]`;
   const isCurrent = pick(item, 'isCurrent');
-  if (isCurrent !== undefined && typeof isCurrent !== 'boolean') throw new InvalidTenantResponseError(`${owner}.isCurrent must be a boolean`);
+  if (isCurrent !== undefined && typeof isCurrent !== 'boolean') throw new InvalidTenantResponseError();
   return {
     tenantId: requireInt(item, 'tenantId', owner, 1),
     code: toText(pick(item, 'code')),
