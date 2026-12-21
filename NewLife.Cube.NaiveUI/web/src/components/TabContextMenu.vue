@@ -5,8 +5,9 @@
  * 右键目标页签（或按菜单键 / Shift+F10）打开；刷新、关闭当前、关闭其他、关闭全部
  * 始终作用于目标页签。菜单由 Naive UI 定位并自动收拢到视口内。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { NDropdown, type DropdownOption } from 'naive-ui';
+import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { NDropdown, NIcon, type DropdownOption } from 'naive-ui';
+import { CloseCircle, CloseCircleOutline, CloseOutline, RefreshOutline } from '@vicons/ionicons5';
 import type { TabItem } from '@newlifex/cube';
 import { getTabMenuState, type TabMenuAction } from '@/utils/tabMenu';
 import { t } from '@/utils/i18n';
@@ -28,11 +29,31 @@ let listening = false;
 
 const state = computed(() => getTabMenuState(props.tabs, targetId.value));
 const options = computed<DropdownOption[]>(() => [
-  { label: t('tabs.refreshCurrent'), key: 'refresh', disabled: !state.value.refresh },
+  {
+    label: t('tabs.refreshCurrent'),
+    key: 'refresh',
+    disabled: !state.value.refresh,
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(RefreshOutline)),
+  },
   { type: 'divider', key: 'tabs-divider' },
-  { label: t('tabs.close'), key: 'close', disabled: !state.value.close },
-  { label: t('tabs.closeOthers'), key: 'closeOthers', disabled: !state.value.closeOthers },
-  { label: t('tabs.closeAll'), key: 'closeAll', disabled: !state.value.closeAll },
+  {
+    label: t('tabs.close'),
+    key: 'close',
+    disabled: !state.value.close,
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(CloseOutline)),
+  },
+  {
+    label: t('tabs.closeOthers'),
+    key: 'closeOthers',
+    disabled: !state.value.closeOthers,
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(CloseCircleOutline)),
+  },
+  {
+    label: t('tabs.closeAll'),
+    key: 'closeAll',
+    disabled: !state.value.closeAll,
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(CloseCircle)),
+  },
 ]);
 
 /**

@@ -226,6 +226,8 @@ import { NIcon, useMessage, type DropdownOption, type MenuOption } from 'naive-u
 import {
   BusinessOutline,
   ChevronBackOutline,
+  CloseCircle,
+  CloseCircleOutline,
   EllipsisHorizontalOutline,
   MenuOutline,
   MoonOutline,
@@ -454,9 +456,21 @@ async function onTabContextAction(action: TabMenuAction, targetId: string) {
 }
 
 const tabMenuOptions = computed<DropdownOption[]>(() => [
-  { label: t('tabs.refreshCurrent'), key: 'refresh' },
-  { label: t('tabs.closeOthers'), key: 'closeOthers' },
-  { label: t('tabs.closeAll'), key: 'closeAll' },
+  {
+    label: t('tabs.refreshCurrent'),
+    key: 'refresh',
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(RefreshOutline)),
+  },
+  {
+    label: t('tabs.closeOthers'),
+    key: 'closeOthers',
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(CloseCircleOutline)),
+  },
+  {
+    label: t('tabs.closeAll'),
+    key: 'closeAll',
+    icon: () => h(NIcon, { 'aria-hidden': 'true' }, () => h(CloseCircle)),
+  },
 ]);
 
 function onTabMenuSelect(key: string) {
