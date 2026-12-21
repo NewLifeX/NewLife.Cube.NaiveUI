@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2 class="page-title">{{ t('admin.settings') }}</h2>
-        <p class="page-desc">{{ t('admin.singleConfig') }} 5 · {{ t('admin.listConfig') }} 4 · PUT apiPrefix</p>
+        <p class="page-desc">{{ t('admin.singleConfig') }} 6 · {{ t('admin.listConfig') }} 4 · PUT apiPrefix</p>
       </div>
       <n-button :loading="refreshing" @click="refresh">{{ t('admin.refreshMeta') }}</n-button>
     </div>
@@ -59,8 +59,8 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton, NCard, NEmpty, NIcon, NTag } from 'naive-ui';
 import {
-  CashOutline, CodeSlashOutline, DocumentTextOutline, GridOutline, KeyOutline, MailOutline,
-  OpenOutline, PhonePortraitOutline, SettingsOutline, ShieldCheckmarkOutline,
+  CashOutline, CodeSlashOutline, ColorPaletteOutline, DocumentTextOutline, GridOutline, KeyOutline,
+  MailOutline, OpenOutline, PhonePortraitOutline, SettingsOutline, ShieldCheckmarkOutline,
 } from '@vicons/ionicons5';
 import ConfigPanel from '@/components/ConfigPanel.vue';
 import { t } from '@/utils/i18n';
@@ -71,6 +71,7 @@ const refreshing = ref(false);
 const singleConfigs = [
   { type: '/Admin/Core', label: 'admin.coreConfig', icon: SettingsOutline },
   { type: '/Admin/Cube', label: 'admin.cubeConfig', icon: GridOutline },
+  { type: '/Admin/NaiveUI', label: 'admin.naiveConfig', icon: ColorPaletteOutline },
   { type: '/Admin/Star', label: 'admin.starConfig', icon: CashOutline },
   { type: '/Admin/Sys', label: 'admin.sysConfig', icon: ShieldCheckmarkOutline },
   { type: '/Admin/XCode', label: 'admin.xcodeConfig', icon: CodeSlashOutline },
