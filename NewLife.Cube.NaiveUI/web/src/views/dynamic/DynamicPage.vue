@@ -1160,9 +1160,12 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
     if (result !== 'unknown') {
       const success = result === 'success';
       return h(
-        NTag,
-        { size: 'small', bordered: false, type: success ? 'success' : 'error', class: 'cell-audit-tag' },
-        { default: () => t(success ? 'list.logResultSuccess' : 'list.logResultFailed') },
+        'span',
+        { class: ['audit-result-badge', success ? 'audit-result-badge--success' : 'audit-result-badge--fail'] },
+        [
+          h('span', { class: 'audit-result-badge__icon', 'aria-hidden': 'true' }, success ? '✓' : '✕'),
+          h('span', t(success ? 'list.logResultSuccess' : 'list.logResultFailed')),
+        ],
       );
     }
   }

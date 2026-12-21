@@ -263,13 +263,40 @@ code,
   background: var(--bg-fill);
 }
 
-/* 审计页（SPA-66r）：结论列加粗醒目，详情列允许长文本换行阅读 */
+/* 审计页（SPA-66r）：结论列用带状态符号的柔和胶囊，成功/失败一眼可辨 */
 .cell-audit-result {
   font-weight: 600;
 }
 
-.cell-audit-tag {
+.audit-result-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 11px 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.audit-result-badge__icon {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.audit-result-badge--success {
+  color: #047857;
+  border-color: #a7f3d0;
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+}
+
+.audit-result-badge--fail {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
 }
 
 .cell-detail {
