@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@newlifex/cube':
-        specifier: 0.3.0-beta.20261219164719
-        version: 0.3.0-beta.20261219164719(pinia@4.1.0(@vue/devtools-api@8.2.1)(typescript@5.9.3)(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))
+        specifier: 0.3.0-beta.20261222043848
+        version: 0.3.0-beta.20261222043848(pinia@4.1.0(@vue/devtools-api@8.2.1)(typescript@5.9.3)(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))
       '@vicons/ionicons5':
         specifier: ^0.12.0
         version: 0.12.0
@@ -123,8 +123,8 @@ packages:
   '@juggle/resize-observer@3.4.0':
     resolution: {integrity: sha512-dfLbk+PwWvFzSxwk3n5ySL0hfBog779o8h68wK/7/APo/7cgyWp5jcXockbxdk5kFRkbeXWm4Fbi9FrdN381sA==}
 
-  '@newlifex/cube@0.3.0-beta.20261219164719':
-    resolution: {integrity: sha512-a5yW1S7KkpY2RG+54fwCTX5yoqN9r5GiGlO309nAGzHmjrg8azLmJJm+s1YB8fpygnTUZsp5j39NYdA5fGWYDQ==}
+  '@newlifex/cube@0.3.0-beta.20261222043848':
+    resolution: {integrity: sha512-CNhwdl5TYpk42GvEH1mtJQjktwGtQ+MASE9JjUJvO2xsdvCCvlyCEZW5MxSk8MaWeYJ8VwfshRYqj+thDt5ymQ==}
     peerDependencies:
       pinia: '>=2.0.0'
       vue: '>=3.0.0'
@@ -1284,7 +1284,7 @@ snapshots:
 
   '@juggle/resize-observer@3.4.0': {}
 
-  '@newlifex/cube@0.3.0-beta.20261219164719(pinia@4.1.0(@vue/devtools-api@8.2.1)(typescript@5.9.3)(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))':
+  '@newlifex/cube@0.3.0-beta.20261222043848(pinia@4.1.0(@vue/devtools-api@8.2.1)(typescript@5.9.3)(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))':
     dependencies:
       axios: 1.22.0
       qs: 6.17.1
